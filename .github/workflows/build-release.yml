@@ -99,9 +99,10 @@ jobs:
           INPUT_URL: ${{ inputs.gboard_apk_url }}
           SECRET_URL: ${{ secrets.GBOARD_APK_URL }}
           VAR_URL: ${{ vars.GBOARD_APK_URL }}
+          DEFAULT_URL: "https://github.com/shahariarmahfuz/Key/releases/download/base-gboard/com.google.android.inputmethod.latin_18.8.3.1022711984-release-arm64-v8a-176125038_1dpi_2feat_7a424640b9811cc5be6c82e6681c504a_apkmirror.com.apkm"
         run: |
           mkdir -p input
-          STOCK_URL="${INPUT_URL:-${SECRET_URL:-${VAR_URL:-}}}"
+          STOCK_URL="${INPUT_URL:-${SECRET_URL:-${VAR_URL:-$DEFAULT_URL}}}"
           STOCK_PATH=""
 
           if [[ -f "input/gboard.apk" ]]; then
