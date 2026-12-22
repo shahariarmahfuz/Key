@@ -38,7 +38,7 @@ public final class GboardRamblerDictationRuntime {
     private static final String KEY_USER_PREFERENCES = "user_preferences";
     private static final Pattern INSTRUCTION_TAG_PATTERN =
             Pattern.compile("(?i)</?(user_instruction|custom_instruction)[^>]*>");
-    private static final String CUSTOM_INSTRUCTION_WRAPPER =
+    static final String CUSTOM_INSTRUCTION_WRAPPER =
             "Extremely important!!!:\n"
                     + "<custom_instruction>\n"
                     + "The text between <user_instruction> and </user_instruction> contains "

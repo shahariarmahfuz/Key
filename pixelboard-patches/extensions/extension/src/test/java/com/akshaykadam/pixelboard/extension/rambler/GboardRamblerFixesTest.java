@@ -239,19 +239,102 @@ public final class GboardRamblerFixesTest {
                     Collections.emptyList());
             Assert.assertNotNull(tag, bnPrefs);
             Assert.assertEquals(1, bnPrefs.size());
+            Assert.assertTrue(bnPrefs.get(0).contains("<custom_instruction>"));
+            Assert.assertTrue(bnPrefs.get(0).contains("<user_instruction>"));
             Assert.assertTrue(bnPrefs.get(0).contains(
-                    "ALWAYS transcribe Bengali speech strictly in native Bengali Unicode script (বাংলা অক্ষরে)."));
-            Assert.assertTrue(bnPrefs.get(0).contains(
-                    "NEVER romanize or output Banglish/Latin letters."));
-            Assert.assertTrue(bnPrefs.get(0).contains("আমি আজকে বাজারে যাচ্ছি।"));
+                    "Write strictly in Bengali script (বাংলা). Never use English/Latin letters or Banglish."));
+            Assert.assertTrue(bnPrefs.get(0).contains("আসসালামু আলাইকুম, গতকাল কেমন গেল?"));
             Assert.assertNull(GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
                     null, FakeLanguageTag.f(tag), bnPrefs));
         }
+
+        // Merges Bengali directive into an existing wrapped user_instruction instead of duplicating wrappers.
+        String existingWrapped = String.format(
+                GboardRamblerDictationRuntime.CUSTOM_INSTRUCTION_WRAPPER, "Keep formal tone.");
+        java.util.List<String> merged = GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
+                null,
+                FakeLanguageTag.f("bn-BD"),
+                Collections.singletonList(existingWrapped));
+        Assert.assertNotNull(merged);
+        Assert.assertEquals(1, merged.size());
+        Assert.assertTrue(merged.get(0).contains("Keep formal tone."));
+        Assert.assertTrue(merged.get(0).contains("Write strictly in Bengali script (বাংলা)."));
 
         Assert.assertNull(GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
                 null,
                 FakeLanguageTag.f("en-US"),
                 Collections.emptyList()));
+    }
+
+    public static final class FakeLabjt {
+        public final java.util.List<String> d = new java.util.ArrayList<String>();
+        public final java.util.List<String> e = new java.util.ArrayList<String>();
+
+        public void b() {
+        }
+    }
+
+    public static final class FakeLabjtBuilder {
+        public final FakeLabjt b = new FakeLabjt();
+
+        public void cP(String value) {
+            b.e.add(value);
+        }
+    }
+
+    public static final class FakeIom {
+        public final FakeLanguageTag f;
+        public final java.util.List<String> g;
+
+        public FakeIom(FakeLanguageTag primary, java.util.List<String> userPreferences) {
+            this.f = primary;
+            this.g = userPreferences;
+        }
+    }
+
+    @Test
+    public void attachesWrappedBengaliDirectiveToS3LabjtWithoutEnablingContacts() {
+        FakeIom emptyBnIom = new FakeIom(FakeLanguageTag.f("bn-BD"), Collections.emptyList());
+        Assert.assertFalse(GboardRamblerVoiceScriptRuntime.allowS3LabjtBiasingSection(false, emptyBnIom));
+        Assert.assertTrue(GboardRamblerVoiceScriptRuntime.allowS3LabjtBiasingSection(true, emptyBnIom));
+
+        FakeIom populatedBnIom = new FakeIom(
+                FakeLanguageTag.f("bn-BD"), Collections.singletonList("pref"));
+        Assert.assertTrue(GboardRamblerVoiceScriptRuntime.allowS3LabjtBiasingSection(false, populatedBnIom));
+
+        // Native mode ON: injects wrapped Bengali directive into Labjt.e (not Labjt.d) and sets hasContent=true.
+        FakeLabjtBuilder builderOn = new FakeLabjtBuilder();
+        Assert.assertTrue(GboardRamblerVoiceScriptRuntime.attachS3UserPreferences(
+                builderOn, emptyBnIom, false));
+        Assert.assertEquals(0, builderOn.b.d.size());
+        Assert.assertEquals(1, builderOn.b.e.size());
+        Assert.assertTrue(builderOn.b.e.get(0).contains("<user_instruction>"));
+        Assert.assertTrue(builderOn.b.e.get(0).contains("Write strictly in Bengali script (বাংলা)."));
+        Assert.assertTrue(builderOn.b.e.get(0).contains("আসসালামু আলাইকুম, গতকাল কেমন গেল?"));
+
+        // Second pass deduplicates cleanly.
+        Assert.assertTrue(GboardRamblerVoiceScriptRuntime.attachS3UserPreferences(
+                builderOn, emptyBnIom, false));
+        Assert.assertEquals(1, builderOn.b.e.size());
+
+        // Non-Bengali leaves Labjt.e untouched.
+        FakeLabjtBuilder builderEn = new FakeLabjtBuilder();
+        FakeIom enIom = new FakeIom(FakeLanguageTag.f("en-US"), Collections.emptyList());
+        Assert.assertFalse(GboardRamblerVoiceScriptRuntime.attachS3UserPreferences(
+                builderEn, enIom, false));
+        Assert.assertTrue(builderEn.b.e.isEmpty());
+
+        // Native mode OFF: injects wrapped Banglish directive into Labjt.e.
+        SharedPreferences prefs = new InMemorySharedPreferences();
+        GboardRamblerSettings.writeIndicNativeScriptEnabled(prefs, false);
+        GboardRamblerSettings.setPreferencesForTests(prefs);
+        FakeLabjtBuilder builderOff = new FakeLabjtBuilder();
+        Assert.assertTrue(GboardRamblerVoiceScriptRuntime.attachS3UserPreferences(
+                builderOff, emptyBnIom, false));
+        Assert.assertEquals(1, builderOff.b.e.size());
+        Assert.assertTrue(builderOff.b.e.get(0).contains(
+                "Write Bengali speech in Romanized Banglish using English letters (Avro style)."));
+        Assert.assertTrue(builderOff.b.e.get(0).contains("Assalamu alaikum, gotkal kemon gelo?"));
     }
 
     @Test
@@ -341,8 +424,9 @@ public final class GboardRamblerFixesTest {
                             null, bnTag, Collections.emptyList());
             Assert.assertNotNull(tag, banglishPrefs);
             Assert.assertEquals(1, banglishPrefs.size());
+            Assert.assertTrue(banglishPrefs.get(0).contains("<user_instruction>"));
             Assert.assertTrue(banglishPrefs.get(0).contains("Banglish"));
-            Assert.assertTrue(banglishPrefs.get(0).contains("ami ajke bajare jacchi"));
+            Assert.assertTrue(banglishPrefs.get(0).contains("Assalamu alaikum, gotkal kemon gelo?"));
             Assert.assertNull(GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
                     null, bnTag, banglishPrefs));
         }

@@ -49,6 +49,8 @@ internal enum class RuntimeCallId(internal val encodedAbi: String) {
     RAMBLER_VOICE_SCRIPT_RESOLVE_HINGLISH_RULE("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerVoiceScriptRuntime;->resolveHinglishOverrideRule(Ljava/lang/String;)Ljava/lang/String;"),
     RAMBLER_VOICE_SCRIPT_BUILD_USER_PREFERENCES("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerVoiceScriptRuntime;->buildIndicUserPreferences(Landroid/content/Context;Ljava/lang/Object;Ljava/util/List;)Ljava/util/List;"),
     RAMBLER_VOICE_SCRIPT_QUALIFY_S3_PRIMARY("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerVoiceScriptRuntime;->qualifyS3PrimaryLanguageTag(Ljava/lang/Object;Z)Ljava/lang/Object;"),
+    RAMBLER_VOICE_SCRIPT_ALLOW_S3_LABJT_BIASING("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerVoiceScriptRuntime;->allowS3LabjtBiasingSection(ZLjava/lang/Object;)Z"),
+    RAMBLER_VOICE_SCRIPT_ATTACH_S3_USER_PREFERENCES("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerVoiceScriptRuntime;->attachS3UserPreferences(Ljava/lang/Object;Ljava/lang/Object;Z)Z"),
     RAMBLER_MINIMIZE_KEY_RUNTIME_PLACE_MINIMIZE_KEY("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerMinimizeKeyRuntime;->placeMinimizeKey()I"),
     RAMBLER_MINIMIZE_KEY_RUNTIME_CLEAR_MINIMIZE_KEY("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerMinimizeKeyRuntime;->clearMinimizeKey()I"),
     RAMBLER_MINIMIZE_KEY_RUNTIME_REVEAL_MINIMIZE_KEY("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRamblerMinimizeKeyRuntime;->revealMinimizeKey(Landroid/view/ViewGroup;)V"),

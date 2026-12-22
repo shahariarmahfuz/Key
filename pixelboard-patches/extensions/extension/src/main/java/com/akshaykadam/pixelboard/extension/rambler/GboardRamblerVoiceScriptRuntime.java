@@ -41,14 +41,12 @@ public final class GboardRamblerVoiceScriptRuntime {
             "ne", "or", "pa", "sa", "sat", "sd", "si", "ta", "te", "ur"));
     private static final Map<String, String> INDIC_SCRIPT_DESCRIPTIONS = createScriptDescriptionMap();
     private static final String STRICT_BENGALI_NATIVE_INSTRUCTION =
-            "ALWAYS transcribe Bengali speech strictly in native Bengali Unicode script (বাংলা অক্ষরে). "
-                    + "NEVER romanize or output Banglish/Latin letters. "
-                    + "Keep words from other spoken languages in their own script. "
-                    + "Example: আমি আজকে বাজারে যাচ্ছি।";
+            "Write strictly in Bengali script (বাংলা). "
+                    + "Never use English/Latin letters or Banglish. "
+                    + "Example: আসসালামু আলাইকুম, গতকাল কেমন গেল?";
     private static final String BANGLISH_ROMANIZATION_INSTRUCTION =
-            "Dictation spelling preference: transcribe Bengali speech in Romanized "
-                    + "Latin letters (Banglish/Avro-style), not Bengali script. "
-                    + "Example: ami ajke bajare jacchi.";
+            "Write Bengali speech in Romanized Banglish using English letters (Avro style). "
+                    + "Example: Assalamu alaikum, gotkal kemon gelo?";
 
     private static final String CLEANUP_ROLE_ROMANIZE_CLAUSE =
             "(transliterate Indic scripts to ASCII Latin; preserve valid foreign scripts without translation; recover/delete hallucinations)";
@@ -58,11 +56,11 @@ public final class GboardRamblerVoiceScriptRuntime {
             "* Mandatory Indic Romanization (Anti-Gravity Gate): If ASR outputs ANY Indian/Indic script—specifically Devanagari, Bengali, Gujarati, Gurmukhi, Tamil, Telugu, Kannada, Malayalam, or Odia—while on a Latin keyboard, you MUST phonetically transliterate (Romanize) ENTIRE text into ASCII Latin characters (e.g., convert to Hinglish, Banglish, Tanglish). Do this even if 100% of input is physically written in native Indic script!\n"
                     + "     - If input text already contains all latin characters, then NEVER revert Romanized Indic words back into native scripts!";
     private static final String CLEANUP_NATIVE_INDIC_BULLET =
-            "* Native Indic Script Mandate (overrides Latin keyboard defaults): ALWAYS transcribe Bengali and other Indic speech strictly in their native Unicode script (e.g., Bengali in বাংলা অক্ষরে). NEVER romanize or convert Indic/Bengali text into ASCII Latin, Banglish, or Hinglish letters! If ASR mistakenly outputs Romanized Bengali/Indic words, convert them back into native Unicode script (e.g., \"Sobai kemon achen?\" -> \"সবাই কেমন আছেন?\").";
+            "* Native Indic Script Mandate (overrides Latin keyboard defaults): Write strictly in Bengali script (বাংলা) and other native Indic Unicode scripts. Never use English/Latin letters, Banglish, or Hinglish! If ASR mistakenly outputs Romanized Bengali words, convert them back into native Bengali script (e.g., \"Assalamu alaikum, gotkal kemon gelo?\" -> \"আসসালামু আলাইকুম, গতকাল কেমন গেল?\").";
     private static final String CLEANUP_CASE1_ROMANIZE =
             "* Case 1 (Indic to ASCII): \"आज आपण marketmadhye gelato hoto, malaach milind bhetalaa\" -> \"aaj aapan marketmadhye gelato hoto, malaach milind bhetalaa\" (Transliterated Indic to 100% ASCII Latin; zero relapse!).";
     private static final String CLEANUP_CASE1_NATIVE =
-            "* Case 1 (Native Bengali Script): \"Sobai kemon achen?\" -> \"সবাই কেমন আছেন?\" (Kept strictly in native Bengali Unicode script বাংলা অক্ষরে; zero Banglish/Latin romanization!).";
+            "* Case 1 (Native Bengali Script): \"Assalamu alaikum, gotkal kemon gelo?\" -> \"আসসালামু আলাইকুম, গতকাল কেমন গেল?\" (Kept strictly in native Bengali Unicode script বাংলা অক্ষরে; zero Banglish/Latin romanization!).";
 
     private GboardRamblerVoiceScriptRuntime() {
     }
@@ -368,11 +366,12 @@ public final class GboardRamblerVoiceScriptRuntime {
         }
         List<String> updated = new ArrayList<String>(
                 (existingPreferences != null ? existingPreferences.size() : 0) + 1);
+        boolean mergedIntoWrapper = false;
         if (existingPreferences != null) {
             for (Object item : existingPreferences) {
                 if (item instanceof String) {
                     String s = (String) item;
-                    if (instruction.equals(s)) {
+                    if (s.contains(instruction) && (!isBn || s.contains("</user_instruction>"))) {
                         if (isBn) {
                             logBn("buildIndicUserPreferences inTag=" + rawTag
                                     + " nativeScript=" + nativeScript
@@ -380,18 +379,199 @@ public final class GboardRamblerVoiceScriptRuntime {
                         }
                         return null;
                     }
-                    updated.add(s);
+                    if (isBn && !mergedIntoWrapper && s.contains("</user_instruction>")) {
+                        updated.add(s.replace(
+                                "</user_instruction>",
+                                "\n" + instruction + "\n</user_instruction>"));
+                        mergedIntoWrapper = true;
+                    } else {
+                        updated.add(s);
+                    }
                 }
             }
         }
-        updated.add(instruction);
+        if (!mergedIntoWrapper) {
+            updated.add(isBn ? wrapCustomInstruction(instruction) : instruction);
+        }
         if (isBn) {
             logBn("buildIndicUserPreferences inTag=" + rawTag
                     + " nativeScript=" + nativeScript
-                    + " attached=true totalPrefs=" + updated.size()
+                    + " attached=true merged=" + mergedIntoWrapper
+                    + " totalPrefs=" + updated.size()
                     + " instruction=" + instruction);
         }
         return updated;
+    }
+
+    /**
+     * Bypasses only Liof.a's Linh.c (enable_user_contact_biasing) gate when user_preferences
+     * (Liom.g) is populated, without enabling Android contact reading (Lkun/Lsjz remain untouched).
+     */
+    public static boolean allowS3LabjtBiasingSection(boolean stockFlag, Object iom) {
+        if (stockFlag) {
+            return true;
+        }
+        List<?> userPrefs = readListField(iom, "g");
+        boolean allowed = userPrefs != null && !userPrefs.isEmpty();
+        if (allowed) {
+            logBn("allowS3LabjtBiasingSection stockFlag=false iomGSize=" + userPrefs.size()
+                    + " allowed=true");
+        }
+        return allowed;
+    }
+
+    /**
+     * Ensures Labjt.e (proto field #5, user_preferences) carries the wrapped Bengali directive
+     * before Liof.a attaches Labjt.f onto Labjf (S3Request), and logs Labjt.d / Labjt.e sizes.
+     */
+    public static boolean attachS3UserPreferences(
+            Object labjtBuilder,
+            Object iom,
+            boolean stockHasContent) {
+        boolean hasContent = stockHasContent;
+        if (labjtBuilder == null || iom == null) {
+            return hasContent;
+        }
+        try {
+            Object primaryObj = readObjectField(iom, "f");
+            String primaryTag = readTagString(primaryObj);
+            boolean isBn = "bn".equals(baseLanguageCode(primaryTag));
+            List<?> iomG = readListField(iom, "g");
+            int iomGSize = iomG != null ? iomG.size() : 0;
+
+            boolean injected = false;
+            String preview = "";
+            if (isBn) {
+                Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
+                boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
+                String directive = nativeScript
+                        ? STRICT_BENGALI_NATIVE_INSTRUCTION
+                        : BANGLISH_ROMANIZATION_INSTRUCTION;
+                preview = directive;
+                Object labjtMsg = readObjectField(labjtBuilder, "b");
+                List<?> existingE = readListField(labjtMsg, "e");
+                boolean alreadyWrapped = false;
+                if (existingE != null) {
+                    for (Object item : existingE) {
+                        if (item instanceof String) {
+                            String s = (String) item;
+                            if (s.contains(directive) && s.contains("</user_instruction>")) {
+                                alreadyWrapped = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!alreadyWrapped) {
+                    String wrapped = wrapCustomInstruction(directive);
+                    injected = appendLabjtUserPreference(labjtBuilder, labjtMsg, wrapped);
+                    if (injected) {
+                        hasContent = true;
+                    }
+                } else {
+                    hasContent = true;
+                }
+                Object latestMsg = readObjectField(labjtBuilder, "b");
+                List<?> labjtD = readListField(latestMsg, "d");
+                List<?> labjtE = readListField(latestMsg, "e");
+                logBn("attachS3UserPreferences primary=" + primaryTag
+                        + " nativeScript=" + nativeScript
+                        + " iomGSize=" + iomGSize
+                        + " labjtDSize=" + (labjtD != null ? labjtD.size() : -1)
+                        + " labjtESize=" + (labjtE != null ? labjtE.size() : -1)
+                        + " injected=" + injected
+                        + " alreadyWrapped=" + alreadyWrapped
+                        + " hasContent=" + hasContent
+                        + " preview=" + preview);
+            } else if (iomGSize > 0) {
+                Object latestMsg = readObjectField(labjtBuilder, "b");
+                List<?> labjtD = readListField(latestMsg, "d");
+                List<?> labjtE = readListField(latestMsg, "e");
+                logBn("attachS3UserPreferences primary=" + primaryTag
+                        + " iomGSize=" + iomGSize
+                        + " labjtDSize=" + (labjtD != null ? labjtD.size() : -1)
+                        + " labjtESize=" + (labjtE != null ? labjtE.size() : -1)
+                        + " hasContent=" + hasContent);
+            }
+        } catch (Throwable t) {
+            logBn("attachS3UserPreferences error=" + t.getClass().getSimpleName()
+                    + ":" + t.getMessage());
+        }
+        return hasContent;
+    }
+
+    private static String wrapCustomInstruction(String instruction) {
+        return String.format(
+                Locale.ROOT,
+                GboardRamblerDictationRuntime.CUSTOM_INSTRUCTION_WRAPPER,
+                instruction);
+    }
+
+    private static boolean appendLabjtUserPreference(
+            Object labjtBuilder,
+            Object labjtMsg,
+            String wrapped) {
+        try {
+            Method cP = findMethod(labjtBuilder.getClass(), "cP", String.class);
+            if (cP != null) {
+                cP.setAccessible(true);
+                cP.invoke(labjtBuilder, wrapped);
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (labjtMsg != null) {
+                Method ensureMutable = findMethod(labjtMsg.getClass(), "b");
+                if (ensureMutable != null) {
+                    ensureMutable.setAccessible(true);
+                    ensureMutable.invoke(labjtMsg);
+                }
+                Field eField = findField(labjtMsg.getClass(), "e");
+                if (eField != null) {
+                    Object listObj = eField.get(labjtMsg);
+                    if (listObj instanceof List<?>) {
+                        @SuppressWarnings("unchecked")
+                        List<Object> list = (List<Object>) listObj;
+                        list.add(wrapped);
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static Object readObjectField(Object target, String fieldName) {
+        if (target == null) {
+            return null;
+        }
+        try {
+            Field f = findField(target.getClass(), fieldName);
+            return f != null ? f.get(target) : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static List<?> readListField(Object target, String fieldName) {
+        Object value = readObjectField(target, fieldName);
+        return value instanceof List<?> ? (List<?>) value : null;
+    }
+
+    private static Method findMethod(Class<?> clazz, String name, Class<?>... params) {
+        Class<?> current = clazz;
+        while (current != null && current != Object.class) {
+            try {
+                Method m = current.getDeclaredMethod(name, params);
+                m.setAccessible(true);
+                return m;
+            } catch (NoSuchMethodException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        return null;
     }
 
     private static String buildIndicScriptInstructionForTag(String tag) {
