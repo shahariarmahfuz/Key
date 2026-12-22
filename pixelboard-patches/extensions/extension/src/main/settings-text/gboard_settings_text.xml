@@ -1985,6 +1985,12 @@
         <translation locale="th">ถอดเสียงตามคำพูด การพูดซ้ำ และโครงสร้างประโยคตรงตามจริงโดยไม่สรุป เรียบเรียงใหม่ หรือตัดรายละเอียด</translation>
         <translation locale="uk">Транскрибує точні слова, повтори й структуру речень без скорочення чи перефразування.</translation>
     </string>
+    <string name="gboard_patches_rambler_indic_native_script_title">
+        <translation locale="en">Native Bangla / Indic Script (বাংলা)</translation>
+    </string>
+    <string name="gboard_patches_rambler_indic_native_script_summary">
+        <translation locale="en">ON: বাংলা অক্ষর • OFF: Banglish / Avro</translation>
+    </string>
     <string name="gboard_patches_rambler_header_summary">
         <translation locale="en">Configure Rambler AI rewriting and verbatim transcription.</translation>
         <translation locale="es">Configura la reescritura IA de Rambler y la transcripción literal.</translation>

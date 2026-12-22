@@ -70,11 +70,10 @@ public final class GboardRamblerSettings {
     }
 
     public static boolean isIndicNativeScriptEnabled(Context context) {
-        SharedPreferences prefs = preferences(context);
-        if (prefs != null && !readBoolean(prefs, PREF_KEY_INDIC_NATIVE_SCRIPT, DEFAULT_INDIC_NATIVE_SCRIPT)) {
-            writeBoolean(prefs, PREF_KEY_INDIC_NATIVE_SCRIPT, true);
-        }
-        return true;
+        return readBoolean(
+                preferences(context),
+                PREF_KEY_INDIC_NATIVE_SCRIPT,
+                DEFAULT_INDIC_NATIVE_SCRIPT);
     }
 
     public static boolean isIndicNativeScriptEnabled(SharedPreferences preferences) {

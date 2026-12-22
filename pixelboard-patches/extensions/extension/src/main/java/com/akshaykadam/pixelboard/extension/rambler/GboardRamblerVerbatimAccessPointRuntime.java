@@ -33,6 +33,9 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
     private static final String TAG = "PixelBoardVerbatim";
     static final String ACCESS_POINT_ID = "jetson_feedback";
     static final String LABEL_SHORT = "Verbatim";
+    static final String SCRIPT_ACCESS_POINT_ID = "pixelboard_indic_script";
+    static final String SCRIPT_LABEL_NATIVE = "\u09AC\u09BE\u0982\u09B2\u09BE";
+    static final String SCRIPT_LABEL_BANGLISH = "Banglish";
     private static final int MENU_HOLDER_ID_1883 = 0x7f0b2a6b;
     private static final int DEFAULT_MENU_HOLDER_ID_18610 = 0x7f0b2a2f;
 
@@ -44,6 +47,8 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
     };
 
     private static volatile Icon cachedIcon;
+    private static volatile Icon cachedNativeScriptIcon;
+    private static volatile Icon cachedBanglishIcon;
     private static volatile ResolvedClasses cachedClasses;
     private static volatile boolean resolutionAttempted;
 
@@ -103,18 +108,50 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
                 Log.w(TAG, "resolveClasses returned null");
                 return;
             }
+            int holderId = resolveMenuHolderId(appContext, classes.defClass);
             boolean enabled = GboardRamblerSettings.isVerbatimModeEnabled(appContext);
             Object accessPointDef = buildAccessPointDef(appContext, classes, enabled);
             if (accessPointDef == null) {
                 Log.w(TAG, "buildAccessPointDef returned null");
                 return;
             }
-            int holderId = resolveMenuHolderId(appContext, classes.defClass);
             classes.notifyUpdate.invoke(null, accessPointDef, Boolean.TRUE, new int[]{0, holderId});
             Log.i(TAG, "syncAccessPoint ok: enabled=" + enabled + ", holderIds=[0, 0x"
                     + Integer.toHexString(holderId) + "]");
+            syncIndicScriptAccessPoint(appContext, classes, holderId);
         } catch (Throwable t) {
             Log.e(TAG, "syncAccessPoint failed", t);
+        }
+    }
+
+    private static void syncIndicScriptAccessPoint(
+            final Context appContext,
+            ResolvedClasses classes,
+            int holderId) {
+        try {
+            boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(appContext);
+            String label = nativeScript ? SCRIPT_LABEL_NATIVE : SCRIPT_LABEL_BANGLISH;
+            Icon icon = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    ? getOrCreateScriptIcon(nativeScript)
+                    : null;
+            Object scriptDef = buildAccessPointDef(
+                    appContext,
+                    classes,
+                    SCRIPT_ACCESS_POINT_ID,
+                    label,
+                    icon,
+                    nativeScript,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            toggleIndicScriptFromMenu(appContext);
+                        }
+                    });
+            if (scriptDef != null) {
+                classes.notifyUpdate.invoke(null, scriptDef, Boolean.TRUE, new int[]{0, holderId});
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "syncIndicScriptAccessPoint failed", t);
         }
     }
 
@@ -132,10 +169,30 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
         showStatusToast(appContext, next);
     }
 
+    static void toggleIndicScriptFromMenu(Context context) {
+        if (context == null) {
+            return;
+        }
+        Context appContext = context.getApplicationContext();
+        if (appContext == null) {
+            appContext = context;
+        }
+        boolean next = !GboardRamblerSettings.isIndicNativeScriptEnabled(appContext);
+        GboardRamblerSettings.writeIndicNativeScriptEnabled(appContext, next);
+        syncAccessPoint(appContext);
+        showToastMessage(
+                appContext,
+                next ? "Script: \u09AC\u09BE\u0982\u09B2\u09BE (Native)" : "Script: Banglish (Roman)");
+    }
+
     private static void showStatusToast(final Context context, final boolean enabled) {
         final String message = enabled
                 ? "Verbatim Dictation: ON"
                 : "Verbatim Dictation: OFF";
+        showToastMessage(context, message);
+    }
+
+    private static void showToastMessage(final Context context, final String message) {
         Runnable show = new Runnable() {
             @Override
             public void run() {
@@ -156,18 +213,42 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
             final Context appContext,
             ResolvedClasses classes,
             boolean enabled) throws Exception {
+        Icon icon = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? getOrCreateIcon() : null;
+        return buildAccessPointDef(
+                appContext,
+                classes,
+                ACCESS_POINT_ID,
+                LABEL_SHORT,
+                icon,
+                enabled,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        toggleFromMenu(appContext);
+                    }
+                });
+    }
+
+    private static Object buildAccessPointDef(
+            final Context appContext,
+            ResolvedClasses classes,
+            String id,
+            String label,
+            Icon icon,
+            boolean highlighted,
+            Runnable onClick) throws Exception {
         Object builder = classes.builderFactory.invoke(null);
-        classes.setId.invoke(builder, ACCESS_POINT_ID);
+        classes.setId.invoke(builder, id);
         for (Field stringField : classes.builderStringFields) {
-            if (!ACCESS_POINT_ID.equals(stringField.get(builder))) {
-                stringField.set(builder, LABEL_SHORT);
+            if (!id.equals(stringField.get(builder))) {
+                stringField.set(builder, label);
                 break;
             }
         }
-        if (classes.builderIconField != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            classes.builderIconField.set(builder, getOrCreateIcon());
+        if (classes.builderIconField != null && icon != null) {
+            classes.builderIconField.set(builder, icon);
         }
-        classes.setExtra.invoke(builder, "highlighted", Boolean.valueOf(enabled));
+        classes.setExtra.invoke(builder, "highlighted", Boolean.valueOf(highlighted));
         classes.setExtra.invoke(builder, "not_close_more_access_points", Boolean.TRUE);
         try {
             Class<?> pwuClass = Class.forName("pwu", false, appContext.getClassLoader());
@@ -178,12 +259,7 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
         } catch (Throwable t) {
             Log.w(TAG, "widget_modes setup failed", t);
         }
-        classes.setOnClick.invoke(builder, new Runnable() {
-            @Override
-            public void run() {
-                toggleFromMenu(appContext);
-            }
-        });
+        classes.setOnClick.invoke(builder, onClick);
         return classes.build.invoke(builder);
     }
 
@@ -361,8 +437,36 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
         canvas.drawPath(tail, paint);
     }
 
+    private static Icon getOrCreateScriptIcon(boolean nativeScript) {
+        Icon existing = nativeScript ? cachedNativeScriptIcon : cachedBanglishIcon;
+        if (existing != null) {
+            return existing;
+        }
+        Bitmap bitmap = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(Color.WHITE);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setFakeBoldText(true);
+        paint.setTextSize(nativeScript ? 40f : 34f);
+        String glyph = nativeScript ? "\u09AC\u09BE" : "Ab";
+        Paint.FontMetrics metrics = paint.getFontMetrics();
+        float baseline = 36f - ((metrics.ascent + metrics.descent) / 2f);
+        canvas.drawText(glyph, 36f, baseline, paint);
+
+        Icon created = Icon.createWithBitmap(bitmap);
+        if (nativeScript) {
+            cachedNativeScriptIcon = created;
+        } else {
+            cachedBanglishIcon = created;
+        }
+        return created;
+    }
+
     static void resetForTesting() {
         cachedIcon = null;
+        cachedNativeScriptIcon = null;
+        cachedBanglishIcon = null;
         cachedClasses = null;
         resolutionAttempted = false;
     }

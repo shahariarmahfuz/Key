@@ -556,7 +556,6 @@ public final class GboardAiWritingToolsRuntime {
                 || FLAG_WRITING_TOOLS_SUGGEST_STYLE.equals(flagName)
                 || FLAG_WRITING_TOOLS_MY_STYLE.equals(flagName)
                 || FLAG_WRITING_TOOLS_MY_STYLE_PLUS.equals(flagName)
-                || FLAG_AGENTIC_DICTATION_ENABLE_CUSTOM_INSTRUCTION.equals(flagName)
                 || FLAG_WRITING_TOOLS_V2.equals(flagName)
                 || FLAG_WRITING_TOOLS_V2_ENABLE_SUGGESTED_INSTRUCTIONS.equals(flagName)
                 || FLAG_WRITING_TOOLS_V2_ENABLE_SUGGESTED_INSTRUCTIONS_IN_DRAFT.equals(flagName)

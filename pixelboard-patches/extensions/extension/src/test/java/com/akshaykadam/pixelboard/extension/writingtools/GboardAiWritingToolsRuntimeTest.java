@@ -338,8 +338,7 @@ public final class GboardAiWritingToolsRuntimeTest {
                     GboardAiWritingToolsRuntime.FLAG_ENABLE_WRITING_TOOLS_MY_STYLE_PLUS_WITHOUT_SCREEN_CONTEXT,
                     GboardAiWritingToolsRuntime.FLAG_WRITING_TOOLS_SUGGEST_STYLE,
                     GboardAiWritingToolsRuntime.FLAG_WRITING_TOOLS_MY_STYLE,
-                    GboardAiWritingToolsRuntime.FLAG_WRITING_TOOLS_MY_STYLE_PLUS,
-                    GboardAiWritingToolsRuntime.FLAG_AGENTIC_DICTATION_ENABLE_CUSTOM_INSTRUCTION
+                    GboardAiWritingToolsRuntime.FLAG_WRITING_TOOLS_MY_STYLE_PLUS
             };
 
             for (String flag : v2Flags) {
@@ -349,6 +348,14 @@ public final class GboardAiWritingToolsRuntimeTest {
                         GboardAiWritingToolsRuntime.computeOverrideValue(
                                 flag, Boolean.TRUE, settings, official(true, true)));
             }
+            Assert.assertFalse(
+                    GboardAiWritingToolsRuntime.isWritingToolsV2Flag(
+                            GboardAiWritingToolsRuntime.FLAG_AGENTIC_DICTATION_ENABLE_CUSTOM_INSTRUCTION));
+            Assert.assertSame(
+                    Boolean.TRUE,
+                    GboardAiWritingToolsRuntime.computeOverrideValue(
+                            GboardAiWritingToolsRuntime.FLAG_AGENTIC_DICTATION_ENABLE_CUSTOM_INSTRUCTION,
+                            Boolean.TRUE, settings, official(true, true)));
         } finally {
             GboardAiWritingToolsDeviceSupport.setForcedDeviceSupportForTesting(null);
         }

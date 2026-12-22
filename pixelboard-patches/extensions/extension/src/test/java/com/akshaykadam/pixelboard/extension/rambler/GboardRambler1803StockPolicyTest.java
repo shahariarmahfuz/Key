@@ -200,4 +200,22 @@ public final class GboardRambler1803StockPolicyTest {
                 GboardRambler1803StockPolicy.isTargetFlagName(
                         GboardRambler1803StockPolicy.AGENTIC_DICTATION_ENABLE_SEAMLESS_FALLBACK_FLAG));
     }
+
+    @Test
+    public void customInstructionFlagEnabledWhileRamblerSelected() {
+        GboardRambler1803OfficialSelectionRuntime.updateOfficialSelection(false);
+        Assert.assertSame(Boolean.FALSE,
+                GboardRambler1803StockPolicy.maybeForceStockRouteValue(
+                        GboardRambler1803StockPolicy.AGENTIC_DICTATION_ENABLE_CUSTOM_INSTRUCTION_FLAG,
+                        Boolean.FALSE));
+
+        GboardRambler1803OfficialSelectionRuntime.updateOfficialSelection(true);
+        Assert.assertSame(Boolean.TRUE,
+                GboardRambler1803StockPolicy.maybeForceStockRouteValue(
+                        GboardRambler1803StockPolicy.AGENTIC_DICTATION_ENABLE_CUSTOM_INSTRUCTION_FLAG,
+                        Boolean.FALSE));
+        Assert.assertTrue(
+                GboardRambler1803StockPolicy.isTargetFlagName(
+                        GboardRambler1803StockPolicy.AGENTIC_DICTATION_ENABLE_CUSTOM_INSTRUCTION_FLAG));
+    }
 }

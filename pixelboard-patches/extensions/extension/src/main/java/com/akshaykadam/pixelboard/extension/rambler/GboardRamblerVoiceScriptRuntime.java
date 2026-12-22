@@ -39,6 +39,10 @@ public final class GboardRamblerVoiceScriptRuntime {
             "bn", "gu", "hi", "kn", "kok", "ks", "mai", "ml", "mni", "mr",
             "ne", "or", "pa", "sa", "sat", "sd", "si", "ta", "te", "ur"));
     private static final Map<String, String> INDIC_SCRIPT_DESCRIPTIONS = createScriptDescriptionMap();
+    private static final String BANGLISH_ROMANIZATION_INSTRUCTION =
+            "Dictation spelling preference: transcribe Bengali speech in Romanized "
+                    + "Latin letters (Banglish/Avro-style), not Bengali script. "
+                    + "Example: ami ajke bajare jacchi.";
 
     private GboardRamblerVoiceScriptRuntime() {
     }
@@ -48,6 +52,12 @@ public final class GboardRamblerVoiceScriptRuntime {
         map.put("bn-latn", "bn-IN");
         map.put("bn-latn-in", "bn-IN");
         map.put("bn-latn-bd", "bn-BD");
+        map.put("bn-xa", "bn-BD");
+        map.put("bn-xa-bd", "bn-BD");
+        map.put("bn-xa-in", "bn-IN");
+        map.put("bn-xt", "bn-BD");
+        map.put("bn-xt-bd", "bn-BD");
+        map.put("bn-xt-in", "bn-IN");
         map.put("gu-latn", "gu-IN");
         map.put("gu-latn-in", "gu-IN");
         map.put("hi-latn", "hi-IN");
@@ -86,7 +96,7 @@ public final class GboardRamblerVoiceScriptRuntime {
         map.put("hi", "Hindi in native Devanagari script (हिन्दी)");
         map.put("ne", "Nepali in native Devanagari script (नेपाली)");
         map.put("sa", "Sanskrit in native Devanagari script");
-        map.put("bn", "Bengali in native Bengali script");
+        map.put("bn", "Bengali in native Bengali script (বাংলা)");
         map.put("gu", "Gujarati in native Gujarati script");
         map.put("kn", "Kannada in native Kannada script");
         map.put("ml", "Malayalam in native Malayalam script");
@@ -132,6 +142,25 @@ public final class GboardRamblerVoiceScriptRuntime {
             Locale.Builder builder = new Locale.Builder().setLocale(locale).setScript("Cyrl");
             if (locale.getCountry().isEmpty()) {
                 builder.setRegion("RU");
+            }
+            String scriptTag = builder.build().toLanguageTag();
+            if (scriptTag.equalsIgnoreCase(rawTag)) {
+                return languageTag;
+            }
+            Object qualified = createLanguageTag(languageTag.getClass(), scriptTag);
+            return qualified != null ? qualified : languageTag;
+        }
+        if ("bn".equals(language)) {
+            Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
+            if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
+                return languageTag;
+            }
+            String mapped = mapIndicTransliterationTag(rawTag);
+            String effectiveTag = mapped != null ? mapped : rawTag;
+            Locale locale = Locale.forLanguageTag(effectiveTag.replace('_', '-'));
+            Locale.Builder builder = new Locale.Builder().setLocale(locale).setScript("Beng");
+            if (locale.getCountry().isEmpty()) {
+                builder.setRegion("BD");
             }
             String scriptTag = builder.build().toLanguageTag();
             if (scriptTag.equalsIgnoreCase(rawTag)) {
@@ -232,15 +261,20 @@ public final class GboardRamblerVoiceScriptRuntime {
             Context context,
             Object primaryLanguageTag,
             List<?> existingPreferences) {
-        if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
-            return null;
-        }
         String rawTag = readTagString(primaryLanguageTag);
-        String mapped = mapIndicTransliterationTag(rawTag);
-        String effectiveTag = mapped != null ? mapped : rawTag;
-        String instruction = buildIndicScriptInstructionForTag(effectiveTag);
-        if (instruction == null) {
-            return null;
+        String instruction;
+        if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
+            if (!"bn".equals(baseLanguageCode(rawTag))) {
+                return null;
+            }
+            instruction = BANGLISH_ROMANIZATION_INSTRUCTION;
+        } else {
+            String mapped = mapIndicTransliterationTag(rawTag);
+            String effectiveTag = mapped != null ? mapped : rawTag;
+            instruction = buildIndicScriptInstructionForTag(effectiveTag);
+            if (instruction == null) {
+                return null;
+            }
         }
         List<String> updated = new ArrayList<String>(
                 (existingPreferences != null ? existingPreferences.size() : 0) + 1);
@@ -269,7 +303,8 @@ public final class GboardRamblerVoiceScriptRuntime {
             return null;
         }
         String example = "mr".equals(baseLang) ? " Example: आता मी मराठीत बोलतोय."
-                : "hi".equals(baseLang) ? " Example: आप कैसे हैं?" : "";
+                : "hi".equals(baseLang) ? " Example: आप कैसे हैं?"
+                : "bn".equals(baseLang) ? " Example: আমি আজকে বাজারে যাচ্ছি।" : "";
         return "Dictation spelling preference: transcribe speech as " + desc
                 + ", even when the keyboard uses a Latin transliteration layout. "
                 + "Keep words from other spoken languages in their own script." + example;

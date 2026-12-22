@@ -76,6 +76,32 @@ public final class GboardRamblerFixesTest {
         FakeLanguageTag english = FakeLanguageTag.f("en-IN");
         Assert.assertSame(english,
                 GboardRamblerVoiceScriptRuntime.qualifyS3PrimaryLanguageTag(english, true));
+
+        // Bengali Rambler qualifies with -Beng while preserving region (defaulting bare bn to BD).
+        String[][] bnCases = new String[][]{
+                {"bn", "bn-Beng-BD"},
+                {"bn-BD", "bn-Beng-BD"},
+                {"bn-IN", "bn-Beng-IN"},
+                {"bn-Latn-BD", "bn-Beng-BD"},
+                {"bn-Latn-IN", "bn-Beng-IN"},
+                {"bn-Latn", "bn-Beng-IN"},
+                {"bn-xa", "bn-Beng-BD"},
+                {"bn-xa-bd", "bn-Beng-BD"},
+                {"bn-xa-in", "bn-Beng-IN"},
+                {"bn-xt", "bn-Beng-BD"},
+                {"bn-xt-bd", "bn-Beng-BD"},
+                {"bn-xt-in", "bn-Beng-IN"},
+                {"bn-Beng-BD", "bn-Beng-BD"},
+                {"bn-Beng-IN", "bn-Beng-IN"},
+        };
+        for (String[] pair : bnCases) {
+            FakeLanguageTag bengali = FakeLanguageTag.f(pair[0]);
+            Assert.assertEquals(pair[0] + " (rambler=true)", pair[1],
+                    GboardRamblerVoiceScriptRuntime.readTagString(
+                            GboardRamblerVoiceScriptRuntime.qualifyS3PrimaryLanguageTag(bengali, true)));
+            Assert.assertSame(pair[0] + " (rambler=false)", bengali,
+                    GboardRamblerVoiceScriptRuntime.qualifyS3PrimaryLanguageTag(bengali, false));
+        }
     }
 
     @Test
@@ -88,11 +114,33 @@ public final class GboardRamblerFixesTest {
                 GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("hi-Latn-IN"));
         Assert.assertEquals("bn-BD",
                 GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("bn-Latn-BD"));
+        Assert.assertEquals("bn-IN",
+                GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("bn-Latn-IN"));
+        Assert.assertEquals("bn-IN",
+                GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("bn-Latn"));
+        Assert.assertEquals("bn-BD",
+                GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("bn-xa"));
+        Assert.assertEquals("bn-BD",
+                GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("bn-XA"));
+        Assert.assertEquals("bn-IN",
+                GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("bn-xa-in"));
+        Assert.assertEquals("bn-BD",
+                GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("bn-xt"));
+        Assert.assertEquals("bn-BD",
+                GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("bn_XT"));
+        Assert.assertEquals("bn-IN",
+                GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("bn-xt-in"));
         Assert.assertNull(GboardRamblerVoiceScriptRuntime.mapIndicTransliterationTag("en-US"));
 
         Object converted = GboardRamblerVoiceScriptRuntime.normalizePrimaryLanguageTag(
                 FakeLanguageTag.f("mr-Latn-IN"));
         Assert.assertEquals("mr-IN", GboardRamblerVoiceScriptRuntime.readTagString(converted));
+        Object convertedBn = GboardRamblerVoiceScriptRuntime.normalizePrimaryLanguageTag(
+                FakeLanguageTag.f("bn-Latn-BD"));
+        Assert.assertEquals("bn-BD", GboardRamblerVoiceScriptRuntime.readTagString(convertedBn));
+        Object convertedBnXa = GboardRamblerVoiceScriptRuntime.normalizePrimaryLanguageTag(
+                FakeLanguageTag.f("bn-xa"));
+        Assert.assertEquals("bn-BD", GboardRamblerVoiceScriptRuntime.readTagString(convertedBnXa));
     }
 
     @Test
@@ -156,6 +204,19 @@ public final class GboardRamblerFixesTest {
                 Collections.emptyList());
         Assert.assertNotNull(hiPrefs);
         Assert.assertTrue(hiPrefs.get(0).contains("हिन्दी"));
+
+        for (String tag : Arrays.asList("bn-BD", "bn-IN", "bn-Latn-BD", "bn-xa", "bn-xt")) {
+            java.util.List<String> bnPrefs = GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
+                    null,
+                    FakeLanguageTag.f(tag),
+                    Collections.emptyList());
+            Assert.assertNotNull(tag, bnPrefs);
+            Assert.assertEquals(1, bnPrefs.size());
+            Assert.assertTrue(bnPrefs.get(0).contains("বাংলা"));
+            Assert.assertTrue(bnPrefs.get(0).contains("আমি আজকে বাজারে যাচ্ছি।"));
+            Assert.assertNull(GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
+                    null, FakeLanguageTag.f(tag), bnPrefs));
+        }
 
         Assert.assertNull(GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
                 null,
@@ -227,17 +288,41 @@ public final class GboardRamblerFixesTest {
     }
 
     @Test
-    public void autoEnablesIndicNativeScriptEvenWhenPrefWasFalse() {
+    public void respectsDisabledIndicNativeScriptAndSwitchesBengaliToBanglish() {
         SharedPreferences prefs = new InMemorySharedPreferences();
         GboardRamblerSettings.writeIndicNativeScriptEnabled(prefs, false);
         GboardRamblerSettings.setPreferencesForTests(prefs);
 
-        Object normalized = GboardRamblerVoiceScriptRuntime.normalizePrimaryLanguageTag(
-                FakeLanguageTag.f("mr-Latn-IN"));
-        Assert.assertEquals("mr-IN", GboardRamblerVoiceScriptRuntime.readTagString(normalized));
-        Assert.assertTrue(GboardRamblerSettings.isIndicNativeScriptEnabled(prefs));
+        Assert.assertFalse(GboardRamblerSettings.isIndicNativeScriptEnabled((android.content.Context) null));
+        Assert.assertFalse(GboardRamblerSettings.isIndicNativeScriptEnabled(prefs));
+
+        FakeLanguageTag bnLatn = FakeLanguageTag.f("bn-Latn-BD");
+        Assert.assertSame(bnLatn,
+                GboardRamblerVoiceScriptRuntime.normalizePrimaryLanguageTag(bnLatn));
+        Assert.assertSame(bnLatn,
+                GboardRamblerVoiceScriptRuntime.qualifyS3PrimaryLanguageTag(bnLatn, true));
+
+        for (String tag : Arrays.asList("bn-BD", "bn-IN", "bn-Latn-BD", "bn-xa", "bn-xt")) {
+            FakeLanguageTag bnTag = FakeLanguageTag.f(tag);
+            Assert.assertSame(tag, bnTag,
+                    GboardRamblerVoiceScriptRuntime.qualifyS3PrimaryLanguageTag(bnTag, true));
+            java.util.List<String> banglishPrefs =
+                    GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
+                            null, bnTag, Collections.emptyList());
+            Assert.assertNotNull(tag, banglishPrefs);
+            Assert.assertEquals(1, banglishPrefs.size());
+            Assert.assertTrue(banglishPrefs.get(0).contains("Banglish"));
+            Assert.assertTrue(banglishPrefs.get(0).contains("ami ajke bajare jacchi"));
+            Assert.assertNull(GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
+                    null, bnTag, banglishPrefs));
+        }
+
+        Assert.assertNull(GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
+                null, FakeLanguageTag.f("mr-IN"), Collections.emptyList()));
+        Assert.assertNull(GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
+                null, FakeLanguageTag.f("en-US"), Collections.emptyList()));
         Assert.assertEquals(
-                "",
+                "keep-rule",
                 GboardRamblerVoiceScriptRuntime.resolveHinglishOverrideRule("keep-rule"));
     }
 

@@ -74,6 +74,7 @@ public final class GboardRamblerVoiceSettingsFeature
         Context context = host.getContext();
         boolean ramblerEnabled = GboardRamblerSettings.isRamblerEnabled(context);
         boolean verbatimEnabled = GboardRamblerSettings.isVerbatimModeEnabled(context);
+        boolean indicNativeScriptEnabled = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
 
         List<GboardPatchesSettingsContract.Row> transcriptionRows =
                 new ArrayList<GboardPatchesSettingsContract.Row>();
@@ -89,6 +90,12 @@ public final class GboardRamblerVoiceSettingsFeature
                 ramblerEnabled,
                 verbatimEnabled,
                 value -> saveVerbatimMode(host, context, value)));
+        transcriptionRows.add(new GboardPatchesSettingsContract.ToggleRow(
+                GboardSettingsText.get(context, R.string.gboard_patches_rambler_indic_native_script_title),
+                GboardSettingsText.get(context, R.string.gboard_patches_rambler_indic_native_script_summary),
+                ramblerEnabled,
+                indicNativeScriptEnabled,
+                value -> saveIndicNativeScriptMode(host, context, value)));
 
         return new GboardPatchesSettingsContract.Screen(
                 getEntryTitle(),
@@ -124,6 +131,19 @@ public final class GboardRamblerVoiceSettingsFeature
             GboardRamblerSettings.writeVerbatimModeEnabled(context, enabled);
         } catch (Throwable t) {
             Log.w(TAG, "Failed to update Verbatim Dictation Mode", t);
+        }
+        refreshSafely(host);
+    }
+
+    private void saveIndicNativeScriptMode(
+            GboardPatchesSettingsContract.FeatureHost host,
+            Context context,
+            boolean enabled) {
+        try {
+            GboardRamblerSettings.writeIndicNativeScriptEnabled(context, enabled);
+            GboardRamblerVerbatimAccessPointRuntime.syncAccessPoint(context);
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to update Native Bangla / Indic Script Mode", t);
         }
         refreshSafely(host);
     }
