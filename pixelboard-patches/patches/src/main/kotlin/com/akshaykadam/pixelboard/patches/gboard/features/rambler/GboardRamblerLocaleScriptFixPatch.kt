@@ -52,6 +52,7 @@ internal val gboardRamblerLocaleScriptFixPatch = bytecodePatch(
     execute {
         findVoiceImeSessionParamsMethod()?.patchVoiceImeSessionParams(this)
         findJetsonLiteHinglishRuleMethods().forEach { it.patchHinglishOverrideRule() }
+        findJetsonLiteCleanupPromptMethods().forEach { it.patchCleanupPromptRule() }
         findMutableMethodOrNull(s3RequestMutatorTarget)?.patchS3PrimaryLanguage(
             "Lkmy;", "Lrzf;", "Lzxh;->h(Lrzf;)Laalx;",
         )
@@ -126,6 +127,19 @@ private fun BytecodePatchContext.findJetsonLiteHinglishRuleMethods(): List<Mutab
     return mutableClassDefBy(owner).methods.filter { method ->
         method.containsString("{HINGLISH_OVERRIDE_RULE}") &&
             method.containsStringContaining("Hinglish Override:")
+    }
+}
+
+private fun BytecodePatchContext.findJetsonLiteCleanupPromptMethods(): List<MutableMethod> {
+    val owner = classDefByOrNull { classDef ->
+        classDef.methods.any { method ->
+            method.containsStringContaining("Mandatory Indic Romanization") &&
+                method.containsStringContaining("Anti-Gravity Gate")
+        }
+    } ?: return emptyList()
+    return mutableClassDefBy(owner).methods.filter { method ->
+        method.containsStringContaining("Mandatory Indic Romanization") &&
+            method.containsStringContaining("Anti-Gravity Gate")
     }
 }
 
@@ -262,6 +276,31 @@ private fun MutableMethod.patchHinglishOverrideRule() {
     val targetIndex = instructions.indexOfFirst { inst ->
         inst.isOpcode("CONST_STRING") &&
             ((inst as? ReferenceInstruction)?.reference?.toString()?.contains("Hinglish Override:") == true)
+    }
+    if (targetIndex < 0) return
+
+    val reg = (instructions[targetIndex] as? OneRegisterInstruction)?.registerA ?: return
+    if (reg > 15) return
+
+    addInstructions(
+        targetIndex + 1,
+        """
+            ${RuntimeCallEmitter.invoke(resolveCall, "v$reg")}
+            move-result-object v$reg
+        """.trimIndent(),
+    )
+}
+
+private fun MutableMethod.patchCleanupPromptRule() {
+    val resolveCall = RuntimeCallId.RAMBLER_VOICE_SCRIPT_RESOLVE_HINGLISH_RULE
+    val resolveRef = RuntimeAbiCatalog.abi(resolveCall).reference
+    val instructions = implementation?.instructions ?: return
+    if (instructions.any { it.isMethodReference(resolveRef) }) return
+
+    val targetIndex = instructions.indexOfFirst { inst ->
+        inst.isOpcode("CONST_STRING") &&
+            ((inst as? ReferenceInstruction)?.reference?.toString()
+                ?.contains("Mandatory Indic Romanization") == true)
     }
     if (targetIndex < 0) return
 

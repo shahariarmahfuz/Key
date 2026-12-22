@@ -77,22 +77,23 @@ public final class GboardRamblerFixesTest {
         Assert.assertSame(english,
                 GboardRamblerVoiceScriptRuntime.qualifyS3PrimaryLanguageTag(english, true));
 
-        // Bengali Rambler qualifies with -Beng while preserving region (defaulting bare bn to BD).
+        // Bengali Rambler normalizes to canonical bn-BD / bn-IN (matching Gboard 18.8.3's DEX
+        // locale tables instead of non-canonical bn-Beng-* tags) while preserving region.
         String[][] bnCases = new String[][]{
-                {"bn", "bn-Beng-BD"},
-                {"bn-BD", "bn-Beng-BD"},
-                {"bn-IN", "bn-Beng-IN"},
-                {"bn-Latn-BD", "bn-Beng-BD"},
-                {"bn-Latn-IN", "bn-Beng-IN"},
-                {"bn-Latn", "bn-Beng-IN"},
-                {"bn-xa", "bn-Beng-BD"},
-                {"bn-xa-bd", "bn-Beng-BD"},
-                {"bn-xa-in", "bn-Beng-IN"},
-                {"bn-xt", "bn-Beng-BD"},
-                {"bn-xt-bd", "bn-Beng-BD"},
-                {"bn-xt-in", "bn-Beng-IN"},
-                {"bn-Beng-BD", "bn-Beng-BD"},
-                {"bn-Beng-IN", "bn-Beng-IN"},
+                {"bn", "bn-BD"},
+                {"bn-BD", "bn-BD"},
+                {"bn-IN", "bn-IN"},
+                {"bn-Latn-BD", "bn-BD"},
+                {"bn-Latn-IN", "bn-IN"},
+                {"bn-Latn", "bn-IN"},
+                {"bn-xa", "bn-BD"},
+                {"bn-xa-bd", "bn-BD"},
+                {"bn-xa-in", "bn-IN"},
+                {"bn-xt", "bn-BD"},
+                {"bn-xt-bd", "bn-BD"},
+                {"bn-xt-in", "bn-IN"},
+                {"bn-Beng-BD", "bn-BD"},
+                {"bn-Beng-IN", "bn-IN"},
         };
         for (String[] pair : bnCases) {
             FakeLanguageTag bengali = FakeLanguageTag.f(pair[0]);
@@ -174,6 +175,32 @@ public final class GboardRamblerFixesTest {
         String stripped = GboardRamblerVoiceScriptRuntime.resolveHinglishOverrideRule(
                 "\n3. Hinglish Override: ...\n");
         Assert.assertEquals("", stripped);
+
+        String cleanupPrompt =
+                "<system_role>\n"
+                        + "1. SCRIPT GATE: Enforce active keyboard script "
+                        + "(transliterate Indic scripts to ASCII Latin; preserve valid foreign scripts without translation; recover/delete hallucinations).\n"
+                        + "</system_role>\n"
+                        + "- Branch A (Latin/Roman Keyboards - e.g., English, Spanish, Hinglish, Portuguese):\n"
+                        + "   * Mandatory Indic Romanization (Anti-Gravity Gate): If ASR outputs ANY Indian/Indic script—specifically Devanagari, Bengali, Gujarati, Gurmukhi, Tamil, Telugu, Kannada, Malayalam, or Odia—while on a Latin keyboard, you MUST phonetically transliterate (Romanize) ENTIRE text into ASCII Latin characters (e.g., convert to Hinglish, Banglish, Tanglish). Do this even if 100% of input is physically written in native Indic script!\n"
+                        + "     - If input text already contains all latin characters, then NEVER revert Romanized Indic words back into native scripts!\n"
+                        + "- Branch B (Single Native Keyboards)\n"
+                        + "   * Case 1 (Indic to ASCII): \"आज आपण marketmadhye gelato hoto, malaach milind bhetalaa\" -> \"aaj aapan marketmadhye gelato hoto, malaach milind bhetalaa\" (Transliterated Indic to 100% ASCII Latin; zero relapse!).\n";
+        String rewritten = GboardRamblerVoiceScriptRuntime.resolveHinglishOverrideRule(cleanupPrompt);
+        Assert.assertFalse(rewritten.contains("Mandatory Indic Romanization (Anti-Gravity Gate)"));
+        Assert.assertFalse(rewritten.contains("convert to Hinglish, Banglish, Tanglish"));
+        Assert.assertFalse(rewritten.contains("Case 1 (Indic to ASCII)"));
+        Assert.assertTrue(rewritten.contains("Native Indic Script Mandate"));
+        Assert.assertTrue(rewritten.contains("বাংলা অক্ষরে"));
+        Assert.assertTrue(rewritten.contains("Branch B (Single Native Keyboards)"));
+
+        // When native-script mode is OFF (Banglish), the stock cleanup prompt is preserved verbatim.
+        SharedPreferences prefs = new InMemorySharedPreferences();
+        GboardRamblerSettings.writeIndicNativeScriptEnabled(prefs, false);
+        GboardRamblerSettings.setPreferencesForTests(prefs);
+        Assert.assertEquals(
+                cleanupPrompt,
+                GboardRamblerVoiceScriptRuntime.resolveHinglishOverrideRule(cleanupPrompt));
     }
 
     @Test
@@ -212,7 +239,10 @@ public final class GboardRamblerFixesTest {
                     Collections.emptyList());
             Assert.assertNotNull(tag, bnPrefs);
             Assert.assertEquals(1, bnPrefs.size());
-            Assert.assertTrue(bnPrefs.get(0).contains("বাংলা"));
+            Assert.assertTrue(bnPrefs.get(0).contains(
+                    "ALWAYS transcribe Bengali speech strictly in native Bengali Unicode script (বাংলা অক্ষরে)."));
+            Assert.assertTrue(bnPrefs.get(0).contains(
+                    "NEVER romanize or output Banglish/Latin letters."));
             Assert.assertTrue(bnPrefs.get(0).contains("আমি আজকে বাজারে যাচ্ছি।"));
             Assert.assertNull(GboardRamblerVoiceScriptRuntime.buildIndicUserPreferences(
                     null, FakeLanguageTag.f(tag), bnPrefs));

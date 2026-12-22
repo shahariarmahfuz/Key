@@ -83,6 +83,8 @@ public final class GboardRamblerDictationRuntime {
                 }
             }
             if (directives.isEmpty()) {
+                logBn("applyDictationPreferences extIsString=" + (extension instanceof String)
+                        + " hasCtx=" + (context != null) + " attached=false reason=empty_directives");
                 return bundle;
             }
 
@@ -107,10 +109,23 @@ public final class GboardRamblerDictationRuntime {
                 updated.add(String.format(Locale.ROOT, CUSTOM_INSTRUCTION_WRAPPER, combinedDirective));
             }
             bundle.putStringArrayList(KEY_USER_PREFERENCES, updated);
+            logBn("applyDictationPreferences extIsString=" + (extension instanceof String)
+                    + " hasCtx=" + (context != null)
+                    + " verbatim=" + verbatimMode
+                    + " hasCustom=" + (customInstruction != null && !customInstruction.isEmpty())
+                    + " replacedExisting=" + replacedExisting
+                    + " prefsCount=" + updated.size());
         } catch (Throwable t) {
             Log.w(TAG, "Failed to apply dictation user_preferences", t);
         }
         return bundle;
+    }
+
+    private static void logBn(String message) {
+        try {
+            Log.d("PixelBoardBnScript", message);
+        } catch (Throwable ignored) {
+        }
     }
 
     /**

@@ -33,16 +33,36 @@ import java.util.Set;
 public final class GboardRamblerVoiceScriptRuntime {
 
     private static final String TAG = "PixelBoardVoiceScript";
+    private static final String BN_DIAG_TAG = "PixelBoardBnScript";
 
     private static final Map<String, String> TRANSLITERATION_TO_NATIVE = createTransliterationMap();
     private static final Set<String> INDIC_LANG_CODES = new HashSet<String>(Arrays.asList(
             "bn", "gu", "hi", "kn", "kok", "ks", "mai", "ml", "mni", "mr",
             "ne", "or", "pa", "sa", "sat", "sd", "si", "ta", "te", "ur"));
     private static final Map<String, String> INDIC_SCRIPT_DESCRIPTIONS = createScriptDescriptionMap();
+    private static final String STRICT_BENGALI_NATIVE_INSTRUCTION =
+            "ALWAYS transcribe Bengali speech strictly in native Bengali Unicode script (বাংলা অক্ষরে). "
+                    + "NEVER romanize or output Banglish/Latin letters. "
+                    + "Keep words from other spoken languages in their own script. "
+                    + "Example: আমি আজকে বাজারে যাচ্ছি।";
     private static final String BANGLISH_ROMANIZATION_INSTRUCTION =
             "Dictation spelling preference: transcribe Bengali speech in Romanized "
                     + "Latin letters (Banglish/Avro-style), not Bengali script. "
                     + "Example: ami ajke bajare jacchi.";
+
+    private static final String CLEANUP_ROLE_ROMANIZE_CLAUSE =
+            "(transliterate Indic scripts to ASCII Latin; preserve valid foreign scripts without translation; recover/delete hallucinations)";
+    private static final String CLEANUP_ROLE_NATIVE_CLAUSE =
+            "(preserve native Indic Unicode scripts such as Bengali বাংলা অক্ষরে and NEVER romanize them into ASCII Latin/Banglish; preserve valid foreign scripts without translation; recover/delete hallucinations)";
+    private static final String CLEANUP_ANTIGRAVITY_BULLET =
+            "* Mandatory Indic Romanization (Anti-Gravity Gate): If ASR outputs ANY Indian/Indic script—specifically Devanagari, Bengali, Gujarati, Gurmukhi, Tamil, Telugu, Kannada, Malayalam, or Odia—while on a Latin keyboard, you MUST phonetically transliterate (Romanize) ENTIRE text into ASCII Latin characters (e.g., convert to Hinglish, Banglish, Tanglish). Do this even if 100% of input is physically written in native Indic script!\n"
+                    + "     - If input text already contains all latin characters, then NEVER revert Romanized Indic words back into native scripts!";
+    private static final String CLEANUP_NATIVE_INDIC_BULLET =
+            "* Native Indic Script Mandate (overrides Latin keyboard defaults): ALWAYS transcribe Bengali and other Indic speech strictly in their native Unicode script (e.g., Bengali in বাংলা অক্ষরে). NEVER romanize or convert Indic/Bengali text into ASCII Latin, Banglish, or Hinglish letters! If ASR mistakenly outputs Romanized Bengali/Indic words, convert them back into native Unicode script (e.g., \"Sobai kemon achen?\" -> \"সবাই কেমন আছেন?\").";
+    private static final String CLEANUP_CASE1_ROMANIZE =
+            "* Case 1 (Indic to ASCII): \"आज आपण marketmadhye gelato hoto, malaach milind bhetalaa\" -> \"aaj aapan marketmadhye gelato hoto, malaach milind bhetalaa\" (Transliterated Indic to 100% ASCII Latin; zero relapse!).";
+    private static final String CLEANUP_CASE1_NATIVE =
+            "* Case 1 (Native Bengali Script): \"Sobai kemon achen?\" -> \"সবাই কেমন আছেন?\" (Kept strictly in native Bengali Unicode script বাংলা অক্ষরে; zero Banglish/Latin romanization!).";
 
     private GboardRamblerVoiceScriptRuntime() {
     }
@@ -118,21 +138,41 @@ public final class GboardRamblerVoiceScriptRuntime {
             return null;
         }
         Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
-        if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
+        boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
+        String rawTag = readTagString(languageTag);
+        boolean isBn = "bn".equals(baseLanguageCode(rawTag));
+        if (!nativeScript) {
+            if (isBn) {
+                logBn("normalizePrimaryLanguageTag nativeScript=false inTag=" + rawTag
+                        + " outTag=" + rawTag + " changed=false");
+            }
             return languageTag;
         }
-        String rawTag = readTagString(languageTag);
         String mapped = mapIndicTransliterationTag(rawTag);
         if (mapped == null) {
+            if (isBn) {
+                logBn("normalizePrimaryLanguageTag nativeScript=true inTag=" + rawTag
+                        + " outTag=" + rawTag + " changed=false");
+            }
             return languageTag;
         }
         Object converted = createLanguageTag(languageTag.getClass(), mapped);
-        return converted != null ? converted : languageTag;
+        Object out = converted != null ? converted : languageTag;
+        if (isBn) {
+            logBn("normalizePrimaryLanguageTag nativeScript=true inTag=" + rawTag
+                    + " outTag=" + readTagString(out) + " changed=" + (converted != null));
+        }
+        return out;
     }
 
     /** Qualifies the language sent to Rambler's recognizer after Gboard selects the voice route. */
     public static Object qualifyS3PrimaryLanguageTag(Object languageTag, boolean rambler) {
         if (!rambler || languageTag == null) {
+            if (languageTag != null && "bn".equals(baseLanguageCode(readTagString(languageTag)))) {
+                String raw = readTagString(languageTag);
+                logBn("qualifyS3PrimaryLanguageTag rambler=" + rambler
+                        + " inTag=" + raw + " outTag=" + raw + " changed=false");
+            }
             return languageTag;
         }
         String rawTag = readTagString(languageTag);
@@ -152,22 +192,32 @@ public final class GboardRamblerVoiceScriptRuntime {
         }
         if ("bn".equals(language)) {
             Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
-            if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
+            boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
+            if (!nativeScript) {
+                logBn("qualifyS3PrimaryLanguageTag rambler=true nativeScript=false inTag=" + rawTag
+                        + " outTag=" + rawTag + " changed=false");
                 return languageTag;
             }
+            // Gboard 18.8.3's DEX locale tables ship canonical bn-BD / bn-IN (not bn-Beng-BD /
+            // bn-Beng-IN), and Laakf.h copies Lskw.n verbatim into S3's primary locale proto.
             String mapped = mapIndicTransliterationTag(rawTag);
             String effectiveTag = mapped != null ? mapped : rawTag;
             Locale locale = Locale.forLanguageTag(effectiveTag.replace('_', '-'));
-            Locale.Builder builder = new Locale.Builder().setLocale(locale).setScript("Beng");
+            Locale.Builder builder = new Locale.Builder().setLocale(locale).setScript("");
             if (locale.getCountry().isEmpty()) {
                 builder.setRegion("BD");
             }
-            String scriptTag = builder.build().toLanguageTag();
-            if (scriptTag.equalsIgnoreCase(rawTag)) {
+            String canonicalTag = builder.build().toLanguageTag();
+            if (canonicalTag.equalsIgnoreCase(rawTag)) {
+                logBn("qualifyS3PrimaryLanguageTag rambler=true nativeScript=true inTag=" + rawTag
+                        + " outTag=" + rawTag + " changed=false");
                 return languageTag;
             }
-            Object qualified = createLanguageTag(languageTag.getClass(), scriptTag);
-            return qualified != null ? qualified : languageTag;
+            Object qualified = createLanguageTag(languageTag.getClass(), canonicalTag);
+            Object out = qualified != null ? qualified : languageTag;
+            logBn("qualifyS3PrimaryLanguageTag rambler=true nativeScript=true inTag=" + rawTag
+                    + " outTag=" + readTagString(out) + " changed=" + (qualified != null));
+            return out;
         }
         if (!"mr".equals(language) && !"hi".equals(language)) {
             return languageTag;
@@ -197,10 +247,16 @@ public final class GboardRamblerVoiceScriptRuntime {
         }
         Collection<?> original = (Collection<?>) secondaryLanguageTags;
         Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
-        if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
+        boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
+        String primaryTag = readTagString(primaryLanguageTag);
+        boolean isBn = "bn".equals(baseLanguageCode(primaryTag));
+        if (!nativeScript) {
+            if (isBn) {
+                logBn("filterSecondaryLanguageTags nativeScript=false primary=" + primaryTag
+                        + " in=" + formatTagList(original) + " out=" + formatTagList(original));
+            }
             return original;
         }
-        String primaryTag = readTagString(primaryLanguageTag);
         if (!isIndicLanguageTag(primaryTag)) {
             return original;
         }
@@ -237,19 +293,46 @@ public final class GboardRamblerVoiceScriptRuntime {
                 filtered.add(candidate);
             }
         }
+        if (isBn) {
+            logBn("filterSecondaryLanguageTags nativeScript=true primary=" + primaryTag
+                    + " in=" + formatTagList(original) + " out=" + formatTagList(filtered));
+        }
         return filtered;
     }
 
     /**
-     * Hooked into JetsonLiteHandler prompt assembly (Lfgn.d) to strip the hardcoded
-     * Hinglish/Romanization override rule when native-script Indic dictation is enabled.
+     * Hooked into JetsonLiteHandler prompt assembly (Lfkd.e) to strip the hardcoded
+     * Hinglish/Romanization override rule, and into the cleanup prompt builder (Lezi.b in
+     * Gboard 18.8.3) to neutralize the hardcoded Anti-Gravity Gate when native-script Indic
+     * dictation is enabled.
      */
     public static String resolveHinglishOverrideRule(String stockRule) {
-        Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
-        if (GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
+        if (stockRule == null) {
             return "";
         }
-        return stockRule != null ? stockRule : "";
+        Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
+        boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
+        if (stockRule.contains("Mandatory Indic Romanization")
+                || stockRule.contains("Anti-Gravity Gate")) {
+            if (!nativeScript) {
+                logBn("resolveHinglishOverrideRule kind=cleanup_prompt nativeScript=false"
+                        + " rewritten=false len=" + stockRule.length());
+                return stockRule;
+            }
+            String updated = stockRule
+                    .replace(CLEANUP_ROLE_ROMANIZE_CLAUSE, CLEANUP_ROLE_NATIVE_CLAUSE)
+                    .replace(CLEANUP_ANTIGRAVITY_BULLET, CLEANUP_NATIVE_INDIC_BULLET)
+                    .replace(CLEANUP_CASE1_ROMANIZE, CLEANUP_CASE1_NATIVE);
+            boolean rewritten = !updated.equals(stockRule);
+            logBn("resolveHinglishOverrideRule kind=cleanup_prompt nativeScript=true"
+                    + " rewritten=" + rewritten
+                    + " lenIn=" + stockRule.length() + " lenOut=" + updated.length());
+            return updated;
+        }
+        String result = nativeScript ? "" : stockRule;
+        logBn("resolveHinglishOverrideRule kind=hinglish_rule nativeScript=" + nativeScript
+                + " stripped=" + nativeScript);
+        return result;
     }
 
     /**
@@ -262,9 +345,12 @@ public final class GboardRamblerVoiceScriptRuntime {
             Object primaryLanguageTag,
             List<?> existingPreferences) {
         String rawTag = readTagString(primaryLanguageTag);
+        String baseLang = baseLanguageCode(rawTag);
+        boolean isBn = "bn".equals(baseLang);
+        boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
         String instruction;
-        if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
-            if (!"bn".equals(baseLanguageCode(rawTag))) {
+        if (!nativeScript) {
+            if (!isBn) {
                 return null;
             }
             instruction = BANGLISH_ROMANIZATION_INSTRUCTION;
@@ -273,6 +359,10 @@ public final class GboardRamblerVoiceScriptRuntime {
             String effectiveTag = mapped != null ? mapped : rawTag;
             instruction = buildIndicScriptInstructionForTag(effectiveTag);
             if (instruction == null) {
+                if (rawTag == null || rawTag.isEmpty()) {
+                    logBn("buildIndicUserPreferences inTag=" + rawTag
+                            + " nativeScript=true attached=false reason=empty_tag");
+                }
                 return null;
             }
         }
@@ -283,6 +373,11 @@ public final class GboardRamblerVoiceScriptRuntime {
                 if (item instanceof String) {
                     String s = (String) item;
                     if (instruction.equals(s)) {
+                        if (isBn) {
+                            logBn("buildIndicUserPreferences inTag=" + rawTag
+                                    + " nativeScript=" + nativeScript
+                                    + " attached=false reason=already_present");
+                        }
                         return null;
                     }
                     updated.add(s);
@@ -290,6 +385,12 @@ public final class GboardRamblerVoiceScriptRuntime {
             }
         }
         updated.add(instruction);
+        if (isBn) {
+            logBn("buildIndicUserPreferences inTag=" + rawTag
+                    + " nativeScript=" + nativeScript
+                    + " attached=true totalPrefs=" + updated.size()
+                    + " instruction=" + instruction);
+        }
         return updated;
     }
 
@@ -298,13 +399,15 @@ public final class GboardRamblerVoiceScriptRuntime {
             return null;
         }
         String baseLang = baseLanguageCode(tag);
+        if ("bn".equals(baseLang)) {
+            return STRICT_BENGALI_NATIVE_INSTRUCTION;
+        }
         String desc = INDIC_SCRIPT_DESCRIPTIONS.get(baseLang);
         if (desc == null) {
             return null;
         }
         String example = "mr".equals(baseLang) ? " Example: आता मी मराठीत बोलतोय."
-                : "hi".equals(baseLang) ? " Example: आप कैसे हैं?"
-                : "bn".equals(baseLang) ? " Example: আমি আজকে বাজারে যাচ্ছি।" : "";
+                : "hi".equals(baseLang) ? " Example: आप कैसे हैं?" : "";
         return "Dictation spelling preference: transcribe speech as " + desc
                 + ", even when the keyboard uses a Latin transliteration layout. "
                 + "Keep words from other spoken languages in their own script." + example;
@@ -427,6 +530,27 @@ public final class GboardRamblerVoiceScriptRuntime {
             }
         }
         return null;
+    }
+
+    private static String formatTagList(Collection<?> tags) {
+        StringBuilder sb = new StringBuilder("[");
+        boolean first = true;
+        for (Object item : tags) {
+            if (!first) {
+                sb.append(", ");
+            }
+            first = false;
+            sb.append(item != null ? readTagString(item) : "null");
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    private static void logBn(String message) {
+        try {
+            Log.d(BN_DIAG_TAG, message);
+        } catch (Throwable ignored) {
+        }
     }
 
 }
