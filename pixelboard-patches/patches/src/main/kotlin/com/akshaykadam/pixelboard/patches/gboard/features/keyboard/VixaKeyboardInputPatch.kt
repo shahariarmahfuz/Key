@@ -161,7 +161,7 @@ private fun BytecodePatchContext.installKeyEventHelper(target: VixaInputTarget) 
             iget v4, v7, ${target.keyCodeField}
             iget-object v5, v7, ${target.keyDataValueField}
             :no_keydata
-            invoke-static/range {v0 .. v5}, ${RuntimeAbiCatalog.abi(longPressCall).reference}
+            ${RuntimeCallEmitter.invoke(longPressCall, "v0 .. v5")}
             move-result v6
             if-eqz v6, :check_shortcuts
             const/4 v0, 0x1
@@ -177,7 +177,7 @@ private fun BytecodePatchContext.installKeyEventHelper(target: VixaInputTarget) 
             move-object v3, v5
             move v4, v6
             move-object v5, v7
-            invoke-static/range {v0 .. v5}, ${RuntimeAbiCatalog.abi(shortcutsCall).reference}
+            ${RuntimeCallEmitter.invoke(shortcutsCall, "v0 .. v5")}
             move-result v0
             return v0
         """.trimIndent(),
