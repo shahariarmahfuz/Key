@@ -28,7 +28,7 @@ public class GboardClipboardHistoryRuntimeTest {
 
         GboardClipboardHistoryRuntime.configureClipboardHistorySlider(slider, null);
 
-        assertEquals("24", GboardClipboardHistoryRuntime.RETENTION_VALUES[GboardClipboardHistoryRuntime.DEFAULT_INDEX]);
+        assertEquals("876000", GboardClipboardHistoryRuntime.RETENTION_VALUES[GboardClipboardHistoryRuntime.DEFAULT_INDEX]);
         assertEquals(GboardClipboardHistoryRuntime.DEFAULT_INDEX, readP(slider));
         assertEquals(GboardClipboardHistoryRuntime.RETENTION_VALUES.length, slider.L.length);
     }

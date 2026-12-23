@@ -52,8 +52,6 @@ internal val gboardRamblerLocaleScriptFixPatch = bytecodePatch(
     execute {
         findVoiceImeSessionParamsMethod()?.patchVoiceImeSessionParams(this)
         findJetsonLiteHinglishRuleMethods().forEach { it.patchHinglishOverrideRule() }
-        findJetsonLiteCleanupPromptMethods().forEach { it.patchCleanupPromptRule() }
-        findS3HeaderProducerMethod()?.patchS3HeaderProducer()
         findMutableMethodOrNull(s3RequestMutatorTarget)?.patchS3PrimaryLanguage(
             "Lkmy;", "Lrzf;", "Lzxh;->h(Lrzf;)Laalx;",
         )
@@ -128,139 +126,6 @@ private fun BytecodePatchContext.findJetsonLiteHinglishRuleMethods(): List<Mutab
     return mutableClassDefBy(owner).methods.filter { method ->
         method.containsString("{HINGLISH_OVERRIDE_RULE}") &&
             method.containsStringContaining("Hinglish Override:")
-    }
-}
-
-private fun BytecodePatchContext.findJetsonLiteCleanupPromptMethods(): List<MutableMethod> {
-    val owner = classDefByOrNull { classDef ->
-        classDef.methods.any { method ->
-            method.containsStringContaining("Mandatory Indic Romanization") &&
-                method.containsStringContaining("Anti-Gravity Gate")
-        }
-    } ?: return emptyList()
-    return mutableClassDefBy(owner).methods.filter { method ->
-        method.containsStringContaining("Mandatory Indic Romanization") &&
-            method.containsStringContaining("Anti-Gravity Gate")
-    }
-}
-
-private fun BytecodePatchContext.findS3HeaderProducerMethod(): MutableMethod? {
-    val owner = classDefByOrNull { classDef ->
-        classDef.methods.any { method ->
-            method.containsString("S3HeaderProducer.java") &&
-                method.containsString("beyond-a2a-recognizer")
-        }
-    } ?: return null
-    return mutableClassDefBy(owner).methods.firstOrNull { method ->
-        method.containsString("S3HeaderProducer.java") &&
-            method.containsString("beyond-a2a-recognizer")
-    }
-}
-
-private fun MutableMethod.patchS3HeaderProducer() {
-    val allowBiasingCall = RuntimeCallId.RAMBLER_VOICE_SCRIPT_ALLOW_S3_LABJT_BIASING
-    val attachPrefsCall = RuntimeCallId.RAMBLER_VOICE_SCRIPT_ATTACH_S3_USER_PREFERENCES
-    val allowBiasingRef = RuntimeAbiCatalog.abi(allowBiasingCall).reference
-    val attachPrefsRef = RuntimeAbiCatalog.abi(attachPrefsCall).reference
-    val instructions = implementation?.instructions ?: return
-    if (instructions.any {
-            it.isMethodReference(allowBiasingRef) || it.isMethodReference(attachPrefsRef)
-        }
-    ) {
-        return
-    }
-    val iomType = parameterTypes.getOrNull(1)?.toString() ?: return
-
-    // Locate `Labjt->e:Laaxu;` (field #5 user_preferences, the last Laaxu read in S3HeaderProducer).
-    val labjtEGetIndex = instructions.indexOfLast { inst ->
-        inst.isOpcode("IGET_OBJECT") &&
-            ((inst as? ReferenceInstruction)?.reference as? FieldReference)?.type == "Laaxu;"
-    }
-    val builderGetIndex = if (labjtEGetIndex > 0) {
-        (labjtEGetIndex - 1 downTo 0).firstOrNull { idx ->
-            val inst = instructions[idx]
-            inst.isOpcode("IGET_OBJECT") &&
-                ((inst as? ReferenceInstruction)?.reference as? FieldReference)?.let {
-                    it.definingClass == "Laawz;" && it.type == "Laaxe;"
-                } == true
-        }
-    } else {
-        null
-    }
-    val iomGGetIndex = if (builderGetIndex != null) {
-        (builderGetIndex - 1 downTo 0).firstOrNull { idx ->
-            val inst = instructions[idx]
-            inst.isOpcode("IGET_OBJECT") &&
-                ((inst as? ReferenceInstruction)?.reference as? FieldReference)?.let {
-                    it.definingClass == iomType && it.type == "Lwyx;"
-                } == true
-        }
-    } else {
-        null
-    }
-    val moveHasContentIndex = if (labjtEGetIndex > 0) {
-        (labjtEGetIndex + 1 until instructions.size).firstOrNull { idx ->
-            instructions[idx].isOpcode("MOVE")
-        }
-    } else {
-        null
-    }
-    val mergeIndex = moveHasContentIndex?.let { it + 1 }
-
-    // Locate the Linh.c gate right before `iget-object v?, vIom, Liom;->e:Lwyx;` (003d..0041).
-    val iomEGetIndex = instructions.indexOfFirst { inst ->
-        inst.isOpcode("IGET_OBJECT") &&
-            ((inst as? ReferenceInstruction)?.reference as? FieldReference)?.let {
-                it.definingClass == iomType && it.type == "Lwyx;"
-            } == true
-    }
-    val gateIndex = if (iomEGetIndex >= 2 && instructions[iomEGetIndex - 2].isOpcode("IF_EQZ")) {
-        iomEGetIndex - 2
-    } else {
-        -1
-    }
-
-    // Insert in descending instruction order: merge point (0153) first, then Linh.c gate (003d).
-    if (builderGetIndex != null && iomGGetIndex != null && moveHasContentIndex != null &&
-        mergeIndex != null && mergeIndex < instructions.size
-    ) {
-        val builderReg = (instructions[builderGetIndex] as? TwoRegisterInstruction)?.registerB
-        val iomReg = (instructions[iomGGetIndex] as? TwoRegisterInstruction)?.registerB
-        val hasContentReg = (instructions[moveHasContentIndex] as? TwoRegisterInstruction)?.registerA
-        val mergeInst = instructions[mergeIndex] as? TwoRegisterInstruction
-        val mergeRef = (mergeInst as? ReferenceInstruction)?.reference
-        if (builderReg != null && iomReg != null && hasContentReg != null &&
-            mergeInst != null && mergeRef != null &&
-            builderReg <= 15 && iomReg <= 15 && hasContentReg <= 15 &&
-            mergeInst.isOpcode("IGET_OBJECT") && mergeInst.registerB == iomReg
-        ) {
-            // Replace merge target in place so `if-nez v4, 0153` (empty Liom.g) also lands on hook.
-            replaceInstruction(
-                mergeIndex,
-                RuntimeCallEmitter.invoke(attachPrefsCall, "v$builderReg, v$iomReg, v$hasContentReg"),
-            )
-            addInstructions(
-                mergeIndex + 1,
-                """
-                    move-result v$hasContentReg
-                    iget-object v${mergeInst.registerA}, v${mergeInst.registerB}, $mergeRef
-                """.trimIndent(),
-            )
-        }
-    }
-
-    if (gateIndex >= 0) {
-        val flagReg = (implementation!!.instructions[gateIndex] as? OneRegisterInstruction)?.registerA
-        val iomReg = (implementation!!.instructions[iomEGetIndex] as? TwoRegisterInstruction)?.registerB
-        if (flagReg != null && iomReg != null && flagReg <= 15 && iomReg <= 15) {
-            addInstructions(
-                gateIndex,
-                """
-                    ${RuntimeCallEmitter.invoke(allowBiasingCall, "v$flagReg, v$iomReg")}
-                    move-result v$flagReg
-                """.trimIndent(),
-            )
-        }
     }
 }
 
@@ -397,31 +262,6 @@ private fun MutableMethod.patchHinglishOverrideRule() {
     val targetIndex = instructions.indexOfFirst { inst ->
         inst.isOpcode("CONST_STRING") &&
             ((inst as? ReferenceInstruction)?.reference?.toString()?.contains("Hinglish Override:") == true)
-    }
-    if (targetIndex < 0) return
-
-    val reg = (instructions[targetIndex] as? OneRegisterInstruction)?.registerA ?: return
-    if (reg > 15) return
-
-    addInstructions(
-        targetIndex + 1,
-        """
-            ${RuntimeCallEmitter.invoke(resolveCall, "v$reg")}
-            move-result-object v$reg
-        """.trimIndent(),
-    )
-}
-
-private fun MutableMethod.patchCleanupPromptRule() {
-    val resolveCall = RuntimeCallId.RAMBLER_VOICE_SCRIPT_RESOLVE_HINGLISH_RULE
-    val resolveRef = RuntimeAbiCatalog.abi(resolveCall).reference
-    val instructions = implementation?.instructions ?: return
-    if (instructions.any { it.isMethodReference(resolveRef) }) return
-
-    val targetIndex = instructions.indexOfFirst { inst ->
-        inst.isOpcode("CONST_STRING") &&
-            ((inst as? ReferenceInstruction)?.reference?.toString()
-                ?.contains("Mandatory Indic Romanization") == true)
     }
     if (targetIndex < 0) return
 

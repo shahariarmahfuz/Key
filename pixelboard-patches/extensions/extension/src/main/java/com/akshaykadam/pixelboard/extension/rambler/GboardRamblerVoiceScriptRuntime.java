@@ -33,34 +33,16 @@ import java.util.Set;
 public final class GboardRamblerVoiceScriptRuntime {
 
     private static final String TAG = "PixelBoardVoiceScript";
-    private static final String BN_DIAG_TAG = "PixelBoardBnScript";
 
     private static final Map<String, String> TRANSLITERATION_TO_NATIVE = createTransliterationMap();
     private static final Set<String> INDIC_LANG_CODES = new HashSet<String>(Arrays.asList(
             "bn", "gu", "hi", "kn", "kok", "ks", "mai", "ml", "mni", "mr",
             "ne", "or", "pa", "sa", "sat", "sd", "si", "ta", "te", "ur"));
     private static final Map<String, String> INDIC_SCRIPT_DESCRIPTIONS = createScriptDescriptionMap();
-    private static final String STRICT_BENGALI_NATIVE_INSTRUCTION =
-            "Write strictly in Bengali script (বাংলা). "
-                    + "Never use English/Latin letters or Banglish. "
-                    + "Example: আসসালামু আলাইকুম, গতকাল কেমন গেল?";
     private static final String BANGLISH_ROMANIZATION_INSTRUCTION =
-            "Write Bengali speech in Romanized Banglish using English letters (Avro style). "
-                    + "Example: Assalamu alaikum, gotkal kemon gelo?";
-
-    private static final String CLEANUP_ROLE_ROMANIZE_CLAUSE =
-            "(transliterate Indic scripts to ASCII Latin; preserve valid foreign scripts without translation; recover/delete hallucinations)";
-    private static final String CLEANUP_ROLE_NATIVE_CLAUSE =
-            "(preserve native Indic Unicode scripts such as Bengali বাংলা অক্ষরে and NEVER romanize them into ASCII Latin/Banglish; preserve valid foreign scripts without translation; recover/delete hallucinations)";
-    private static final String CLEANUP_ANTIGRAVITY_BULLET =
-            "* Mandatory Indic Romanization (Anti-Gravity Gate): If ASR outputs ANY Indian/Indic script—specifically Devanagari, Bengali, Gujarati, Gurmukhi, Tamil, Telugu, Kannada, Malayalam, or Odia—while on a Latin keyboard, you MUST phonetically transliterate (Romanize) ENTIRE text into ASCII Latin characters (e.g., convert to Hinglish, Banglish, Tanglish). Do this even if 100% of input is physically written in native Indic script!\n"
-                    + "     - If input text already contains all latin characters, then NEVER revert Romanized Indic words back into native scripts!";
-    private static final String CLEANUP_NATIVE_INDIC_BULLET =
-            "* Native Indic Script Mandate (overrides Latin keyboard defaults): Write strictly in Bengali script (বাংলা) and other native Indic Unicode scripts. Never use English/Latin letters, Banglish, or Hinglish! If ASR mistakenly outputs Romanized Bengali words, convert them back into native Bengali script (e.g., \"Assalamu alaikum, gotkal kemon gelo?\" -> \"আসসালামু আলাইকুম, গতকাল কেমন গেল?\").";
-    private static final String CLEANUP_CASE1_ROMANIZE =
-            "* Case 1 (Indic to ASCII): \"आज आपण marketmadhye gelato hoto, malaach milind bhetalaa\" -> \"aaj aapan marketmadhye gelato hoto, malaach milind bhetalaa\" (Transliterated Indic to 100% ASCII Latin; zero relapse!).";
-    private static final String CLEANUP_CASE1_NATIVE =
-            "* Case 1 (Native Bengali Script): \"Assalamu alaikum, gotkal kemon gelo?\" -> \"আসসালামু আলাইকুম, গতকাল কেমন গেল?\" (Kept strictly in native Bengali Unicode script বাংলা অক্ষরে; zero Banglish/Latin romanization!).";
+            "Dictation spelling preference: transcribe Bengali speech in Romanized "
+                    + "Latin letters (Banglish/Avro-style), not Bengali script. "
+                    + "Example: ami ajke bajare jacchi.";
 
     private GboardRamblerVoiceScriptRuntime() {
     }
@@ -135,42 +117,23 @@ public final class GboardRamblerVoiceScriptRuntime {
         if (languageTag == null) {
             return null;
         }
+        GboardRambler1803OfficialSelectionRuntime.rememberActiveLanguageTag(languageTag);
         Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
-        boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
-        String rawTag = readTagString(languageTag);
-        boolean isBn = "bn".equals(baseLanguageCode(rawTag));
-        if (!nativeScript) {
-            if (isBn) {
-                logBn("normalizePrimaryLanguageTag nativeScript=false inTag=" + rawTag
-                        + " outTag=" + rawTag + " changed=false");
-            }
+        if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
             return languageTag;
         }
+        String rawTag = readTagString(languageTag);
         String mapped = mapIndicTransliterationTag(rawTag);
         if (mapped == null) {
-            if (isBn) {
-                logBn("normalizePrimaryLanguageTag nativeScript=true inTag=" + rawTag
-                        + " outTag=" + rawTag + " changed=false");
-            }
             return languageTag;
         }
         Object converted = createLanguageTag(languageTag.getClass(), mapped);
-        Object out = converted != null ? converted : languageTag;
-        if (isBn) {
-            logBn("normalizePrimaryLanguageTag nativeScript=true inTag=" + rawTag
-                    + " outTag=" + readTagString(out) + " changed=" + (converted != null));
-        }
-        return out;
+        return converted != null ? converted : languageTag;
     }
 
     /** Qualifies the language sent to Rambler's recognizer after Gboard selects the voice route. */
     public static Object qualifyS3PrimaryLanguageTag(Object languageTag, boolean rambler) {
         if (!rambler || languageTag == null) {
-            if (languageTag != null && "bn".equals(baseLanguageCode(readTagString(languageTag)))) {
-                String raw = readTagString(languageTag);
-                logBn("qualifyS3PrimaryLanguageTag rambler=" + rambler
-                        + " inTag=" + raw + " outTag=" + raw + " changed=false");
-            }
             return languageTag;
         }
         String rawTag = readTagString(languageTag);
@@ -190,32 +153,22 @@ public final class GboardRamblerVoiceScriptRuntime {
         }
         if ("bn".equals(language)) {
             Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
-            boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
-            if (!nativeScript) {
-                logBn("qualifyS3PrimaryLanguageTag rambler=true nativeScript=false inTag=" + rawTag
-                        + " outTag=" + rawTag + " changed=false");
+            if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
                 return languageTag;
             }
-            // Gboard 18.8.3's DEX locale tables ship canonical bn-BD / bn-IN (not bn-Beng-BD /
-            // bn-Beng-IN), and Laakf.h copies Lskw.n verbatim into S3's primary locale proto.
             String mapped = mapIndicTransliterationTag(rawTag);
             String effectiveTag = mapped != null ? mapped : rawTag;
             Locale locale = Locale.forLanguageTag(effectiveTag.replace('_', '-'));
-            Locale.Builder builder = new Locale.Builder().setLocale(locale).setScript("");
+            Locale.Builder builder = new Locale.Builder().setLocale(locale).setScript("Beng");
             if (locale.getCountry().isEmpty()) {
                 builder.setRegion("BD");
             }
-            String canonicalTag = builder.build().toLanguageTag();
-            if (canonicalTag.equalsIgnoreCase(rawTag)) {
-                logBn("qualifyS3PrimaryLanguageTag rambler=true nativeScript=true inTag=" + rawTag
-                        + " outTag=" + rawTag + " changed=false");
+            String scriptTag = builder.build().toLanguageTag();
+            if (scriptTag.equalsIgnoreCase(rawTag)) {
                 return languageTag;
             }
-            Object qualified = createLanguageTag(languageTag.getClass(), canonicalTag);
-            Object out = qualified != null ? qualified : languageTag;
-            logBn("qualifyS3PrimaryLanguageTag rambler=true nativeScript=true inTag=" + rawTag
-                    + " outTag=" + readTagString(out) + " changed=" + (qualified != null));
-            return out;
+            Object qualified = createLanguageTag(languageTag.getClass(), scriptTag);
+            return qualified != null ? qualified : languageTag;
         }
         if (!"mr".equals(language) && !"hi".equals(language)) {
             return languageTag;
@@ -245,16 +198,10 @@ public final class GboardRamblerVoiceScriptRuntime {
         }
         Collection<?> original = (Collection<?>) secondaryLanguageTags;
         Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
-        boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
-        String primaryTag = readTagString(primaryLanguageTag);
-        boolean isBn = "bn".equals(baseLanguageCode(primaryTag));
-        if (!nativeScript) {
-            if (isBn) {
-                logBn("filterSecondaryLanguageTags nativeScript=false primary=" + primaryTag
-                        + " in=" + formatTagList(original) + " out=" + formatTagList(original));
-            }
+        if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
             return original;
         }
+        String primaryTag = readTagString(primaryLanguageTag);
         if (!isIndicLanguageTag(primaryTag)) {
             return original;
         }
@@ -291,46 +238,19 @@ public final class GboardRamblerVoiceScriptRuntime {
                 filtered.add(candidate);
             }
         }
-        if (isBn) {
-            logBn("filterSecondaryLanguageTags nativeScript=true primary=" + primaryTag
-                    + " in=" + formatTagList(original) + " out=" + formatTagList(filtered));
-        }
         return filtered;
     }
 
     /**
-     * Hooked into JetsonLiteHandler prompt assembly (Lfkd.e) to strip the hardcoded
-     * Hinglish/Romanization override rule, and into the cleanup prompt builder (Lezi.b in
-     * Gboard 18.8.3) to neutralize the hardcoded Anti-Gravity Gate when native-script Indic
-     * dictation is enabled.
+     * Hooked into JetsonLiteHandler prompt assembly (Lfgn.d) to strip the hardcoded
+     * Hinglish/Romanization override rule when native-script Indic dictation is enabled.
      */
     public static String resolveHinglishOverrideRule(String stockRule) {
-        if (stockRule == null) {
+        Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
+        if (GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
             return "";
         }
-        Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
-        boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
-        if (stockRule.contains("Mandatory Indic Romanization")
-                || stockRule.contains("Anti-Gravity Gate")) {
-            if (!nativeScript) {
-                logBn("resolveHinglishOverrideRule kind=cleanup_prompt nativeScript=false"
-                        + " rewritten=false len=" + stockRule.length());
-                return stockRule;
-            }
-            String updated = stockRule
-                    .replace(CLEANUP_ROLE_ROMANIZE_CLAUSE, CLEANUP_ROLE_NATIVE_CLAUSE)
-                    .replace(CLEANUP_ANTIGRAVITY_BULLET, CLEANUP_NATIVE_INDIC_BULLET)
-                    .replace(CLEANUP_CASE1_ROMANIZE, CLEANUP_CASE1_NATIVE);
-            boolean rewritten = !updated.equals(stockRule);
-            logBn("resolveHinglishOverrideRule kind=cleanup_prompt nativeScript=true"
-                    + " rewritten=" + rewritten
-                    + " lenIn=" + stockRule.length() + " lenOut=" + updated.length());
-            return updated;
-        }
-        String result = nativeScript ? "" : stockRule;
-        logBn("resolveHinglishOverrideRule kind=hinglish_rule nativeScript=" + nativeScript
-                + " stripped=" + nativeScript);
-        return result;
+        return stockRule != null ? stockRule : "";
     }
 
     /**
@@ -343,12 +263,9 @@ public final class GboardRamblerVoiceScriptRuntime {
             Object primaryLanguageTag,
             List<?> existingPreferences) {
         String rawTag = readTagString(primaryLanguageTag);
-        String baseLang = baseLanguageCode(rawTag);
-        boolean isBn = "bn".equals(baseLang);
-        boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
         String instruction;
-        if (!nativeScript) {
-            if (!isBn) {
+        if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
+            if (!"bn".equals(baseLanguageCode(rawTag))) {
                 return null;
             }
             instruction = BANGLISH_ROMANIZATION_INSTRUCTION;
@@ -357,221 +274,24 @@ public final class GboardRamblerVoiceScriptRuntime {
             String effectiveTag = mapped != null ? mapped : rawTag;
             instruction = buildIndicScriptInstructionForTag(effectiveTag);
             if (instruction == null) {
-                if (rawTag == null || rawTag.isEmpty()) {
-                    logBn("buildIndicUserPreferences inTag=" + rawTag
-                            + " nativeScript=true attached=false reason=empty_tag");
-                }
                 return null;
             }
         }
         List<String> updated = new ArrayList<String>(
                 (existingPreferences != null ? existingPreferences.size() : 0) + 1);
-        boolean mergedIntoWrapper = false;
         if (existingPreferences != null) {
             for (Object item : existingPreferences) {
                 if (item instanceof String) {
                     String s = (String) item;
-                    if (s.contains(instruction) && (!isBn || s.contains("</user_instruction>"))) {
-                        if (isBn) {
-                            logBn("buildIndicUserPreferences inTag=" + rawTag
-                                    + " nativeScript=" + nativeScript
-                                    + " attached=false reason=already_present");
-                        }
+                    if (instruction.equals(s)) {
                         return null;
                     }
-                    if (isBn && !mergedIntoWrapper && s.contains("</user_instruction>")) {
-                        updated.add(s.replace(
-                                "</user_instruction>",
-                                "\n" + instruction + "\n</user_instruction>"));
-                        mergedIntoWrapper = true;
-                    } else {
-                        updated.add(s);
-                    }
+                    updated.add(s);
                 }
             }
         }
-        if (!mergedIntoWrapper) {
-            updated.add(isBn ? wrapCustomInstruction(instruction) : instruction);
-        }
-        if (isBn) {
-            logBn("buildIndicUserPreferences inTag=" + rawTag
-                    + " nativeScript=" + nativeScript
-                    + " attached=true merged=" + mergedIntoWrapper
-                    + " totalPrefs=" + updated.size()
-                    + " instruction=" + instruction);
-        }
+        updated.add(instruction);
         return updated;
-    }
-
-    /**
-     * Bypasses only Liof.a's Linh.c (enable_user_contact_biasing) gate when user_preferences
-     * (Liom.g) is populated, without enabling Android contact reading (Lkun/Lsjz remain untouched).
-     */
-    public static boolean allowS3LabjtBiasingSection(boolean stockFlag, Object iom) {
-        if (stockFlag) {
-            return true;
-        }
-        List<?> userPrefs = readListField(iom, "g");
-        boolean allowed = userPrefs != null && !userPrefs.isEmpty();
-        if (allowed) {
-            logBn("allowS3LabjtBiasingSection stockFlag=false iomGSize=" + userPrefs.size()
-                    + " allowed=true");
-        }
-        return allowed;
-    }
-
-    /**
-     * Ensures Labjt.e (proto field #5, user_preferences) carries the wrapped Bengali directive
-     * before Liof.a attaches Labjt.f onto Labjf (S3Request), and logs Labjt.d / Labjt.e sizes.
-     */
-    public static boolean attachS3UserPreferences(
-            Object labjtBuilder,
-            Object iom,
-            boolean stockHasContent) {
-        boolean hasContent = stockHasContent;
-        if (labjtBuilder == null || iom == null) {
-            return hasContent;
-        }
-        try {
-            Object primaryObj = readObjectField(iom, "f");
-            String primaryTag = readTagString(primaryObj);
-            boolean isBn = "bn".equals(baseLanguageCode(primaryTag));
-            List<?> iomG = readListField(iom, "g");
-            int iomGSize = iomG != null ? iomG.size() : 0;
-
-            boolean injected = false;
-            String preview = "";
-            if (isBn) {
-                Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
-                boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
-                String directive = nativeScript
-                        ? STRICT_BENGALI_NATIVE_INSTRUCTION
-                        : BANGLISH_ROMANIZATION_INSTRUCTION;
-                preview = directive;
-                Object labjtMsg = readObjectField(labjtBuilder, "b");
-                List<?> existingE = readListField(labjtMsg, "e");
-                boolean alreadyWrapped = false;
-                if (existingE != null) {
-                    for (Object item : existingE) {
-                        if (item instanceof String) {
-                            String s = (String) item;
-                            if (s.contains(directive) && s.contains("</user_instruction>")) {
-                                alreadyWrapped = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (!alreadyWrapped) {
-                    String wrapped = wrapCustomInstruction(directive);
-                    injected = appendLabjtUserPreference(labjtBuilder, labjtMsg, wrapped);
-                    if (injected) {
-                        hasContent = true;
-                    }
-                } else {
-                    hasContent = true;
-                }
-                Object latestMsg = readObjectField(labjtBuilder, "b");
-                List<?> labjtD = readListField(latestMsg, "d");
-                List<?> labjtE = readListField(latestMsg, "e");
-                logBn("attachS3UserPreferences primary=" + primaryTag
-                        + " nativeScript=" + nativeScript
-                        + " iomGSize=" + iomGSize
-                        + " labjtDSize=" + (labjtD != null ? labjtD.size() : -1)
-                        + " labjtESize=" + (labjtE != null ? labjtE.size() : -1)
-                        + " injected=" + injected
-                        + " alreadyWrapped=" + alreadyWrapped
-                        + " hasContent=" + hasContent
-                        + " preview=" + preview);
-            } else if (iomGSize > 0) {
-                Object latestMsg = readObjectField(labjtBuilder, "b");
-                List<?> labjtD = readListField(latestMsg, "d");
-                List<?> labjtE = readListField(latestMsg, "e");
-                logBn("attachS3UserPreferences primary=" + primaryTag
-                        + " iomGSize=" + iomGSize
-                        + " labjtDSize=" + (labjtD != null ? labjtD.size() : -1)
-                        + " labjtESize=" + (labjtE != null ? labjtE.size() : -1)
-                        + " hasContent=" + hasContent);
-            }
-        } catch (Throwable t) {
-            logBn("attachS3UserPreferences error=" + t.getClass().getSimpleName()
-                    + ":" + t.getMessage());
-        }
-        return hasContent;
-    }
-
-    private static String wrapCustomInstruction(String instruction) {
-        return String.format(
-                Locale.ROOT,
-                GboardRamblerDictationRuntime.CUSTOM_INSTRUCTION_WRAPPER,
-                instruction);
-    }
-
-    private static boolean appendLabjtUserPreference(
-            Object labjtBuilder,
-            Object labjtMsg,
-            String wrapped) {
-        try {
-            Method cP = findMethod(labjtBuilder.getClass(), "cP", String.class);
-            if (cP != null) {
-                cP.setAccessible(true);
-                cP.invoke(labjtBuilder, wrapped);
-                return true;
-            }
-        } catch (Throwable ignored) {
-        }
-        try {
-            if (labjtMsg != null) {
-                Method ensureMutable = findMethod(labjtMsg.getClass(), "b");
-                if (ensureMutable != null) {
-                    ensureMutable.setAccessible(true);
-                    ensureMutable.invoke(labjtMsg);
-                }
-                Field eField = findField(labjtMsg.getClass(), "e");
-                if (eField != null) {
-                    Object listObj = eField.get(labjtMsg);
-                    if (listObj instanceof List<?>) {
-                        @SuppressWarnings("unchecked")
-                        List<Object> list = (List<Object>) listObj;
-                        list.add(wrapped);
-                        return true;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return false;
-    }
-
-    private static Object readObjectField(Object target, String fieldName) {
-        if (target == null) {
-            return null;
-        }
-        try {
-            Field f = findField(target.getClass(), fieldName);
-            return f != null ? f.get(target) : null;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static List<?> readListField(Object target, String fieldName) {
-        Object value = readObjectField(target, fieldName);
-        return value instanceof List<?> ? (List<?>) value : null;
-    }
-
-    private static Method findMethod(Class<?> clazz, String name, Class<?>... params) {
-        Class<?> current = clazz;
-        while (current != null && current != Object.class) {
-            try {
-                Method m = current.getDeclaredMethod(name, params);
-                m.setAccessible(true);
-                return m;
-            } catch (NoSuchMethodException ignored) {
-                current = current.getSuperclass();
-            }
-        }
-        return null;
     }
 
     private static String buildIndicScriptInstructionForTag(String tag) {
@@ -579,15 +299,13 @@ public final class GboardRamblerVoiceScriptRuntime {
             return null;
         }
         String baseLang = baseLanguageCode(tag);
-        if ("bn".equals(baseLang)) {
-            return STRICT_BENGALI_NATIVE_INSTRUCTION;
-        }
         String desc = INDIC_SCRIPT_DESCRIPTIONS.get(baseLang);
         if (desc == null) {
             return null;
         }
         String example = "mr".equals(baseLang) ? " Example: आता मी मराठीत बोलतोय."
-                : "hi".equals(baseLang) ? " Example: आप कैसे हैं?" : "";
+                : "hi".equals(baseLang) ? " Example: आप कैसे हैं?"
+                : "bn".equals(baseLang) ? " Example: আমি আজকে বাজারে যাচ্ছি।" : "";
         return "Dictation spelling preference: transcribe speech as " + desc
                 + ", even when the keyboard uses a Latin transliteration layout. "
                 + "Keep words from other spoken languages in their own script." + example;
@@ -710,27 +428,6 @@ public final class GboardRamblerVoiceScriptRuntime {
             }
         }
         return null;
-    }
-
-    private static String formatTagList(Collection<?> tags) {
-        StringBuilder sb = new StringBuilder("[");
-        boolean first = true;
-        for (Object item : tags) {
-            if (!first) {
-                sb.append(", ");
-            }
-            first = false;
-            sb.append(item != null ? readTagString(item) : "null");
-        }
-        sb.append(']');
-        return sb.toString();
-    }
-
-    private static void logBn(String message) {
-        try {
-            Log.d(BN_DIAG_TAG, message);
-        } catch (Throwable ignored) {
-        }
     }
 
 }

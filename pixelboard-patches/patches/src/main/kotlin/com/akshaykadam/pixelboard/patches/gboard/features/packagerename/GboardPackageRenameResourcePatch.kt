@@ -88,21 +88,52 @@ internal fun applyPixelboardAppIcon() = with(context) {
     val monoBytes = GboardPackageRenameMapping::class.java.classLoader
         .getResourceAsStream("icons/drawable_0x7f080516.xml")
         ?.use { it.readBytes() }
+    val bgVectorBytes = GboardPackageRenameMapping::class.java.classLoader
+        .getResourceAsStream("icons/ic_launcher_background.xml")
+        ?.use { it.readBytes() }
+    val fgVectorBytes = GboardPackageRenameMapping::class.java.classLoader
+        .getResourceAsStream("icons/ic_launcher_foreground.xml")
+        ?.use { it.readBytes() }
 
-    if (monoBytes != null && monoBytes.isNotEmpty()) {
-        val monochromeTargets = mutableSetOf("drawable_0x7f080516.xml", "drawable_0x7f08054d.xml")
-        val mipmapDirs = resDir.listFiles { f -> f.isDirectory && f.name.startsWith("mipmap") } ?: emptyArray()
-        for (mipmapDir in mipmapDirs) {
-            val xmlFiles = mipmapDir.listFiles { f -> f.isFile && f.extension == "xml" } ?: emptyArray()
-            for (xmlFile in xmlFiles) {
-                val content = xmlFile.readText()
-                Regex("""<monochrome[^>]*android:drawable="@drawable/([^"]+)"""")
-                    .findAll(content)
-                    .forEach { match ->
-                        monochromeTargets.add("${match.groupValues[1]}.xml")
-                    }
+    val monochromeTargets = mutableSetOf("drawable_0x7f080516.xml", "drawable_0x7f08054d.xml")
+    val mipmapDirs = resDir.listFiles { f -> f.isDirectory && f.name.startsWith("mipmap") } ?: emptyArray()
+    for (mipmapDir in mipmapDirs) {
+        val xmlFiles = mipmapDir.listFiles { f -> f.isFile && f.extension == "xml" } ?: emptyArray()
+        for (xmlFile in xmlFiles) {
+            val content = xmlFile.readText()
+            Regex("""<monochrome[^>]*android:drawable="@drawable/([^"]+)"""")
+                .findAll(content)
+                .forEach { match ->
+                    monochromeTargets.add("${match.groupValues[1]}.xml")
+                }
+            if ((xmlFile.name == "ic_app.xml" || xmlFile.name == "ic_app_round.xml") &&
+                bgVectorBytes != null && fgVectorBytes != null
+            ) {
+                val monoName = Regex("""<monochrome[^>]*android:drawable="([^"]+)"""")
+                    .find(content)?.groupValues?.get(1)
+                val bgDrawable = File(resDir, "drawable/vixa_ic_launcher_background.xml")
+                val fgDrawable = File(resDir, "drawable/vixa_ic_launcher_foreground.xml")
+                bgDrawable.parentFile?.mkdirs()
+                bgDrawable.writeBytes(bgVectorBytes)
+                fgDrawable.writeBytes(fgVectorBytes)
+                val monoLine = if (monoName != null) {
+                    "    <monochrome android:drawable=\"$monoName\" />\n"
+                } else {
+                    ""
+                }
+                xmlFile.writeText(
+                    """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/vixa_ic_launcher_background" />
+    <foreground android:drawable="@drawable/vixa_ic_launcher_foreground" />
+$monoLine</adaptive-icon>
+"""
+                )
             }
         }
+    }
+
+    if (monoBytes != null && monoBytes.isNotEmpty()) {
         for (targetName in monochromeTargets) {
             val monochromeTarget = File(resDir, "drawable/$targetName")
             monochromeTarget.parentFile?.mkdirs()

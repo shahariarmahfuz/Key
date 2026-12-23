@@ -64,8 +64,8 @@ public final class GboardExpressiveLookRuntime {
     static final float TOOLBAR_ACCESS_POINT_ICON_SCALE = 1.14f;
     static final float SUNBURST_STEP_DEGREES = 360f / SUNBURST_WAVES;
     private static final int SUNBURST_PATH_STEPS = 216;
-    private static final int FALLBACK_SUNBURST_FILL = 0xFFD7C4FF;
-    private static final int FALLBACK_SUNBURST_ICON = 0xFF2A1450;
+    private static final int FALLBACK_SUNBURST_FILL = 0xFF14211B;
+    private static final int FALLBACK_SUNBURST_ICON = 0xFF10B981;
     static final String IME_ACTION_KEY_ID = "key_pos_ime_action";
 
     static final String MENU_KEY_ID = "key_pos_header_access_points_menu";

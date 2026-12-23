@@ -67,7 +67,10 @@ public final class GboardClipboardSyncRuntime {
             if (ctxField != null) {
                 Object value = ctxField.get(handler);
                 if (value instanceof Context) {
-                    GboardRamblerVerbatimAccessPointRuntime.syncAccessPoint((Context) value);
+                    Context ctx = (Context) value;
+                    com.akshaykadam.pixelboard.extension.keyboard.VixaTypingDefaults
+                            .ensureFirstRunDefaults(ctx);
+                    GboardRamblerVerbatimAccessPointRuntime.syncAccessPoint(ctx);
                 }
             }
         } catch (Throwable ignored) {

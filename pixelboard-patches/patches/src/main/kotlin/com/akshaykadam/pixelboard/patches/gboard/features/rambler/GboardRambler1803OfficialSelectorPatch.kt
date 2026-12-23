@@ -33,8 +33,32 @@ private data class RamblerTargets(
     val create: GboardMethodTarget,
     val selectionWrite: GboardMethodTarget,
     val selectionRead: GboardMethodTarget,
-    val defaultSelection: GboardMethodTarget,
+    val defaultSelection: GboardMethodTarget? = null,
     val micActivation: GboardMethodTarget? = null,
+    val dynamicBanglaRouting: Boolean = false,
+)
+
+private val RAMBLER_1883_TARGETS = RamblerTargets(
+    layout = method(VOICE_SETTINGS, "aD", emptyList(), "I"),
+    setup = method(VOICE_SETTINGS, "ab", emptyList(), "V"),
+    create = method(VOICE_SETTINGS, "e", listOf("Landroid/os/Bundle;"), "V"),
+    selectionWrite = method(
+        VOICE_SETTINGS,
+        "aF",
+        listOf(
+            "Z",
+            "Lqzm;",
+            "Lcom/google/android/libraries/inputmethod/preferencewidgets/" +
+                "CustomSelectorWithWidgetPreference;",
+            "Lcom/google/android/libraries/inputmethod/preferencewidgets/" +
+                "CustomSelectorWithWidgetPreference;",
+        ),
+        "V",
+    ),
+    selectionRead = method("Lndi;", "a", listOf("Landroid/content/Context;"), "Z"),
+    defaultSelection = null,
+    micActivation = method("Lmrr;", "E", listOf("Landroid/content/Context;"), "Z"),
+    dynamicBanglaRouting = true,
 )
 
 private val RAMBLER_1803_TARGETS = RamblerTargets(
@@ -131,13 +155,14 @@ private fun method(
 ) = GboardMethodTarget(owner, name, parameters, returnType)
 
 internal val gboardRambler1803OfficialSelectorPatch = bytecodePatch(
-    description = "Allow Rambler capability only in official Voice typing selector scope.",
+    description = "Allow Rambler capability only in official Voice typing selector scope and auto-route Bengali to Standard Voice Typing when enabled.",
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)
     dependsOn(gboardPatchesExtensionCarrierPatch)
 
     execute {
         val targets = when {
+            findMutableMethodOrNull(RAMBLER_1883_TARGETS.selectionRead) != null -> RAMBLER_1883_TARGETS
             findMutableMethodOrNull(RAMBLER_1853_TARGETS.selectionRead) != null -> RAMBLER_1853_TARGETS
             findMutableMethodOrNull(RAMBLER_1841_TARGETS.selectionRead) != null -> RAMBLER_1841_TARGETS
             findMutableMethodOrNull(RAMBLER_1831_TARGETS.selectionRead) != null -> RAMBLER_1831_TARGETS
@@ -162,12 +187,14 @@ internal val gboardRambler1803OfficialSelectorPatch = bytecodePatch(
         findMutableMethodOrThrow(targets.selectionWrite)
             .applySelectionWriteObserver()
         findMutableMethodOrThrow(targets.selectionRead)
-            .applySelectionReadObserver()
-        findMutableMethodOrThrow(targets.defaultSelection)
-            .applyScope(
-                RuntimeCallId.RAMBLER_RUNTIME_ENTER_DEFAULT_SELECTION_SUPPRESSION,
-                RuntimeCallId.RAMBLER_RUNTIME_EXIT_DEFAULT_SELECTION_SUPPRESSION,
-            )
+            .applySelectionReadObserver(targets.dynamicBanglaRouting)
+        targets.defaultSelection?.let { target ->
+            findMutableMethodOrThrow(target)
+                .applyScope(
+                    RuntimeCallId.RAMBLER_RUNTIME_ENTER_DEFAULT_SELECTION_SUPPRESSION,
+                    RuntimeCallId.RAMBLER_RUNTIME_EXIT_DEFAULT_SELECTION_SUPPRESSION,
+                )
+        }
         targets.micActivation?.let { target ->
             findMutableMethodOrNull(target)?.applyToolbarMicActivation()
         }
@@ -244,8 +271,12 @@ private fun MutableMethod.applySelectionWriteObserver() {
     }
 }
 
-private fun MutableMethod.applySelectionReadObserver() {
-    val call = RuntimeCallId.RAMBLER_RUNTIME_UPDATE_OFFICIAL_SELECTION
+private fun MutableMethod.applySelectionReadObserver(dynamicBanglaRouting: Boolean) {
+    val call = if (dynamicBanglaRouting) {
+        RuntimeCallId.RAMBLER_RUNTIME_SHOULD_ENABLE_AGENTIC_DICTATION_FOR_CONTEXT
+    } else {
+        RuntimeCallId.RAMBLER_RUNTIME_UPDATE_OFFICIAL_SELECTION
+    }
     val reference = RuntimeAbiCatalog.abi(call).reference
     val instructions = implementation?.instructions ?: error("No selection reader implementation")
     val returns = returnInstructionIndices()
@@ -258,7 +289,21 @@ private fun MutableMethod.applySelectionReadObserver() {
         val resultRegister = (instructions[returnIndex] as? OneRegisterInstruction)?.registerA
             ?: error("Rambler selection return does not expose registerA")
         check(resultRegister <= 15) { "Rambler selection result register is not invoke-35c safe" }
-        addInstructions(returnIndex, RuntimeCallEmitter.invoke(call, "v$resultRegister"))
+        if (dynamicBanglaRouting) {
+            // In Lndi.a (18.8.3), p0 (v2) is overwritten by Lqzm and then the boolean return
+            // value before `return v2`, so pass null via a free register (runtime resolves app ctx).
+            val nullReg = if (resultRegister == 0) 1 else 0
+            addInstructions(
+                returnIndex,
+                """
+                    const/4 v$nullReg, 0x0
+                    ${RuntimeCallEmitter.invoke(call, "v$nullReg, v$resultRegister")}
+                    move-result v$resultRegister
+                """.trimIndent(),
+            )
+        } else {
+            addInstructions(returnIndex, RuntimeCallEmitter.invoke(call, "v$resultRegister"))
+        }
     }
 }
 

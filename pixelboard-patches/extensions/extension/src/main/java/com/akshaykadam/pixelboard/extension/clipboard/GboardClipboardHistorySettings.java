@@ -40,8 +40,8 @@ public final class GboardClipboardHistorySettings {
     public static final String DURATION_30_DAYS   = "720";
     public static final String DURATION_NEVER     = "876000";
 
-    /** Default duration: 24 hours (matches Gboard's built-in maximum). */
-    public static final String DEFAULT_DURATION = DURATION_24_HOURS;
+    /** Default duration: Never (manual deletion only) when unset. */
+    public static final String DEFAULT_DURATION = DURATION_NEVER;
 
     /**
      * Duration in milliseconds for each token.

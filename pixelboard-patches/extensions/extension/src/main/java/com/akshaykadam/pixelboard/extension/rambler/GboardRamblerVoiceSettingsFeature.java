@@ -74,7 +74,7 @@ public final class GboardRamblerVoiceSettingsFeature
         Context context = host.getContext();
         boolean ramblerEnabled = GboardRamblerSettings.isRamblerEnabled(context);
         boolean verbatimEnabled = GboardRamblerSettings.isVerbatimModeEnabled(context);
-        boolean indicNativeScriptEnabled = GboardRamblerSettings.isIndicNativeScriptEnabled(context);
+        boolean bnStandardEnabled = GboardRamblerSettings.isBnNativeStandardVoiceEnabled(context);
 
         List<GboardPatchesSettingsContract.Row> transcriptionRows =
                 new ArrayList<GboardPatchesSettingsContract.Row>();
@@ -91,10 +91,10 @@ public final class GboardRamblerVoiceSettingsFeature
                 verbatimEnabled,
                 value -> saveVerbatimMode(host, context, value)));
         transcriptionRows.add(new GboardPatchesSettingsContract.ToggleRow(
-                GboardSettingsText.get(context, R.string.gboard_patches_rambler_indic_native_script_title),
-                GboardSettingsText.get(context, R.string.gboard_patches_rambler_indic_native_script_summary),
+                "Bangla Voice Mode",
+                "ON: \u09AC\u09BE\u0982\u09B2\u09BE (Standard) \u2022 OFF: Avro/Banglish (Rambler)",
                 ramblerEnabled,
-                indicNativeScriptEnabled,
+                bnStandardEnabled,
                 value -> saveIndicNativeScriptMode(host, context, value)));
 
         return new GboardPatchesSettingsContract.Screen(
@@ -140,10 +140,10 @@ public final class GboardRamblerVoiceSettingsFeature
             Context context,
             boolean enabled) {
         try {
-            GboardRamblerSettings.writeIndicNativeScriptEnabled(context, enabled);
+            GboardRamblerSettings.writeBnNativeStandardVoiceEnabled(context, enabled);
             GboardRamblerVerbatimAccessPointRuntime.syncAccessPoint(context);
         } catch (Throwable t) {
-            Log.w(TAG, "Failed to update Native Bangla / Indic Script Mode", t);
+            Log.w(TAG, "Failed to update Bangla Voice Mode", t);
         }
         refreshSafely(host);
     }

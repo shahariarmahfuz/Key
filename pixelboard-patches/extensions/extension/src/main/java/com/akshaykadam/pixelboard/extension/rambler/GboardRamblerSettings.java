@@ -23,6 +23,8 @@ public final class GboardRamblerSettings {
 
     public static final String PREF_KEY_INDIC_NATIVE_SCRIPT =
             "pref_rambler_indic_native_script";
+    public static final String PREF_KEY_BN_NATIVE_STANDARD_VOICE =
+            "pref_bn_native_standard_voice";
     public static final String PREF_KEY_VERBATIM_MODE =
             "pref_rambler_verbatim_mode";
     public static final String PREF_KEY_CUSTOM_INSTRUCTION =
@@ -33,6 +35,7 @@ public final class GboardRamblerSettings {
             "pref_key_rambler_custom_instruction";
 
     public static final boolean DEFAULT_INDIC_NATIVE_SCRIPT = true;
+    public static final boolean DEFAULT_BN_NATIVE_STANDARD_VOICE = true;
     public static final boolean DEFAULT_VERBATIM_MODE = false;
     public static final boolean DEFAULT_RAMBLER_ENABLED = true;
 
@@ -69,6 +72,39 @@ public final class GboardRamblerSettings {
         }
     }
 
+    public static boolean isBnNativeStandardVoiceEnabled(Context context) {
+        return isBnNativeStandardVoiceEnabled(preferences(context));
+    }
+
+    public static boolean isBnNativeStandardVoiceEnabled(SharedPreferences preferences) {
+        if (preferences != null && preferences.contains(PREF_KEY_BN_NATIVE_STANDARD_VOICE)) {
+            return readBoolean(
+                    preferences,
+                    PREF_KEY_BN_NATIVE_STANDARD_VOICE,
+                    DEFAULT_BN_NATIVE_STANDARD_VOICE);
+        }
+        return readBoolean(
+                preferences,
+                PREF_KEY_INDIC_NATIVE_SCRIPT,
+                DEFAULT_BN_NATIVE_STANDARD_VOICE);
+    }
+
+    public static boolean writeBnNativeStandardVoiceEnabled(Context context, boolean enabled) {
+        return writeBnNativeStandardVoiceEnabled(preferences(context), enabled);
+    }
+
+    public static boolean writeBnNativeStandardVoiceEnabled(
+            SharedPreferences preferences,
+            boolean enabled) {
+        if (preferences == null) {
+            return false;
+        }
+        return preferences.edit()
+                .putBoolean(PREF_KEY_BN_NATIVE_STANDARD_VOICE, enabled)
+                .putBoolean(PREF_KEY_INDIC_NATIVE_SCRIPT, enabled)
+                .commit();
+    }
+
     public static boolean isIndicNativeScriptEnabled(Context context) {
         return readBoolean(
                 preferences(context),
@@ -84,13 +120,19 @@ public final class GboardRamblerSettings {
     }
 
     public static boolean writeIndicNativeScriptEnabled(Context context, boolean enabled) {
-        return writeBoolean(preferences(context), PREF_KEY_INDIC_NATIVE_SCRIPT, enabled);
+        return writeIndicNativeScriptEnabled(preferences(context), enabled);
     }
 
     public static boolean writeIndicNativeScriptEnabled(
             SharedPreferences preferences,
             boolean enabled) {
-        return writeBoolean(preferences, PREF_KEY_INDIC_NATIVE_SCRIPT, enabled);
+        if (preferences == null) {
+            return false;
+        }
+        return preferences.edit()
+                .putBoolean(PREF_KEY_INDIC_NATIVE_SCRIPT, enabled)
+                .putBoolean(PREF_KEY_BN_NATIVE_STANDARD_VOICE, enabled)
+                .commit();
     }
 
     public static boolean isVerbatimModeEnabled(Context context) {

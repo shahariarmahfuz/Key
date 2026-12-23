@@ -1,4 +1,4 @@
-name: Build, Sign & Release PixelBoard (Bengali Rambler)
+name: Build, Sign & Release Vixa Keyboard
 
 on:
   push:
@@ -58,7 +58,7 @@ jobs:
             exit 1
           fi
           echo "patch_version=${PATCH_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=v${PATCH_VERSION}-bn-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=v${PATCH_VERSION}-vixa-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
       - name: Compile extensions & patches fresh from source and run unit tests
         env:
@@ -72,7 +72,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pixelboard-test-results
+          name: vixa-keyboard-test-results
           path: pixelboard-patches/**/build/test-results/**/TEST-*.xml
           if-no-files-found: warn
 
@@ -90,7 +90,7 @@ jobs:
           mkdir -p patches release-assets
           cp "$COMPILED_MPP" patches/PixelBoard.mpp
           cp "$COMPILED_MPP" "patches/patches-${PATCH_VERSION}.mpp"
-          cp "$COMPILED_MPP" release-assets/PixelBoard.mpp
+          cp "$COMPILED_MPP" release-assets/Vixa-Keyboard.mpp
           cp "$COMPILED_MPP" "release-assets/patches-${PATCH_VERSION}.mpp"
 
       - name: Check for stock Gboard base APK/APKM
@@ -127,7 +127,7 @@ jobs:
             echo "path=${STOCK_PATH}" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::No stock Gboard APK/APKM found (input/gboard.apk, input/gboard.apkm, or GBOARD_APK_URL secret/variable). Publishing freshly compiled .mpp patch bundle only."
+            echo "::warning::No stock Gboard APK/APKM found. Publishing freshly compiled .mpp patch bundle only."
           fi
 
       - name: Download APKEditor for .apkm split merging
@@ -169,8 +169,8 @@ jobs:
             echo "::error::Expected signed APK at output/PixelBoard.apk was not created"
             exit 1
           fi
-          cp output/PixelBoard.apk "release-assets/PixelBoard-${PATCH_VERSION}-bn-${{ github.run_number }}.apk"
-          cp output/PixelBoard.apk release-assets/PixelBoard.apk
+          cp output/PixelBoard.apk "release-assets/Vixa-Keyboard-${PATCH_VERSION}-${{ github.run_number }}.apk"
+          cp output/PixelBoard.apk release-assets/Vixa-Keyboard.apk
 
       - name: Generate checksums and release notes
         run: |
@@ -181,21 +181,23 @@ jobs:
           PATCH_VERSION="${{ steps.meta.outputs.patch_version }}"
           TAG="${{ steps.meta.outputs.release_tag }}"
           {
-            echo "## PixelBoard ${TAG}"
+            echo "## Vixa Keyboard ${TAG}"
             echo ""
-            echo "Automated build from commit \`${{ github.sha }}\`."
+            echo "Automated build from commit \`${{ github.sha }}\` (GPL-3.0, based on PixelBoard / Gboard 18.8.3)."
             echo ""
             echo "### Highlights"
-            echo "- Dual-mode Bengali Rambler voice dictation: **Native বাংলা (\`-Beng\` + native script prompt)** vs. **Banglish / Avro (Romanized)**"
-            echo "- Added **Native Bangla / Indic Script (বাংলা)** toggle in **Advanced settings → Rambler Voice Dictation** and quick toggle tile in the features menu"
-            echo "- Fixed \`agentic_dictation_enable_custom_instruction\` override conflict so Rambler honors \`user_preferences\` script directives"
-            echo "- Rebuilt \`.rve\` and \`.mpp\` fresh from source with unit tests passing"
+            echo "- Rebranded to **Vixa Keyboard** with minimalist obsidian/emerald adaptive vector icon (package name preserved for clean updates)"
+            echo "- **Quick Paste:** long-press Latin \`V\` to auto-paste (Bangla layout unaffected) + 1-tap **Paste** button in the keyboard menu"
+            echo "- **Smart Bangla / Banglish Voice Router:** ON = **বাংলা (Standard Google Voice Typing)**, OFF = **Avro/Banglish (Gemini Rambler)**, English always uses Rambler"
+            echo "- **Offline Smart Shortcuts:** \`=calc=\` inline calculator, \`;date\`, \`;bdate\`, \`;time\`, and on-device custom snippets (bypassed in password/OTP fields)"
+            echo "- **Power-Up Defaults:** 300 unpinned clipboard clips, **Never** default retention, **Number Row ON**, **200ms** long-press delay (first-run only)"
+            echo "- Removed dead Bengali S3/prompt experiments and diagnostic logging"
             echo ""
             if [[ "${{ steps.base_apk.outputs.found }}" == "true" ]]; then
               echo "### Signing"
               echo "- Keystore mode: \`${{ steps.signing.outputs.mode }}\`"
             else
-              echo "> **Note:** Signed APK was skipped because no stock Gboard base APK/APKM was provided. Configure the \`GBOARD_APK_URL\` repository secret or variable (pointing to stock Gboard 18.8.3 arm64-v8a \`.apk\`/\`.apkm\`) or pass \`gboard_apk_url\` via \`workflow_dispatch\` to publish signed APKs automatically."
+              echo "> **Note:** Signed APK was skipped because no stock Gboard base APK/APKM was provided."
             fi
             echo ""
             echo "### SHA-256 Checksums"
@@ -207,14 +209,14 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: pixelboard-release-assets
+          name: vixa-keyboard-release-assets
           path: release-assets/*
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}
-          name: PixelBoard ${{ steps.meta.outputs.release_tag }}
+          name: Vixa Keyboard ${{ steps.meta.outputs.release_tag }}
           body_path: release-notes.md
           make_latest: true
           files: release-assets/*

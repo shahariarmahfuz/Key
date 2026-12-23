@@ -35,7 +35,9 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
     static final String LABEL_SHORT = "Verbatim";
     static final String SCRIPT_ACCESS_POINT_ID = "pixelboard_indic_script";
     static final String SCRIPT_LABEL_NATIVE = "\u09AC\u09BE\u0982\u09B2\u09BE";
-    static final String SCRIPT_LABEL_BANGLISH = "Banglish";
+    static final String SCRIPT_LABEL_BANGLISH = "Avro";
+    static final String QUICK_PASTE_ACCESS_POINT_ID = "vixa_quick_paste";
+    static final String QUICK_PASTE_LABEL = "Paste";
     private static final int MENU_HOLDER_ID_1883 = 0x7f0b2a6b;
     private static final int DEFAULT_MENU_HOLDER_ID_18610 = 0x7f0b2a2f;
 
@@ -49,6 +51,7 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
     private static volatile Icon cachedIcon;
     private static volatile Icon cachedNativeScriptIcon;
     private static volatile Icon cachedBanglishIcon;
+    private static volatile Icon cachedPasteIcon;
     private static volatile ResolvedClasses cachedClasses;
     private static volatile boolean resolutionAttempted;
 
@@ -116,9 +119,8 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
                 return;
             }
             classes.notifyUpdate.invoke(null, accessPointDef, Boolean.TRUE, new int[]{0, holderId});
-            Log.i(TAG, "syncAccessPoint ok: enabled=" + enabled + ", holderIds=[0, 0x"
-                    + Integer.toHexString(holderId) + "]");
             syncIndicScriptAccessPoint(appContext, classes, holderId);
+            syncQuickPasteAccessPoint(appContext, classes, holderId);
         } catch (Throwable t) {
             Log.e(TAG, "syncAccessPoint failed", t);
         }
@@ -129,10 +131,10 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
             ResolvedClasses classes,
             int holderId) {
         try {
-            boolean nativeScript = GboardRamblerSettings.isIndicNativeScriptEnabled(appContext);
-            String label = nativeScript ? SCRIPT_LABEL_NATIVE : SCRIPT_LABEL_BANGLISH;
+            boolean bnStandard = GboardRamblerSettings.isBnNativeStandardVoiceEnabled(appContext);
+            String label = bnStandard ? SCRIPT_LABEL_NATIVE : SCRIPT_LABEL_BANGLISH;
             Icon icon = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                    ? getOrCreateScriptIcon(nativeScript)
+                    ? getOrCreateScriptIcon(bnStandard)
                     : null;
             Object scriptDef = buildAccessPointDef(
                     appContext,
@@ -140,7 +142,7 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
                     SCRIPT_ACCESS_POINT_ID,
                     label,
                     icon,
-                    nativeScript,
+                    bnStandard,
                     new Runnable() {
                         @Override
                         public void run() {
@@ -152,6 +154,36 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
             }
         } catch (Throwable t) {
             Log.w(TAG, "syncIndicScriptAccessPoint failed", t);
+        }
+    }
+
+    private static void syncQuickPasteAccessPoint(
+            final Context appContext,
+            ResolvedClasses classes,
+            int holderId) {
+        try {
+            Icon icon = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    ? getOrCreatePasteIcon()
+                    : null;
+            Object pasteDef = buildAccessPointDef(
+                    appContext,
+                    classes,
+                    QUICK_PASTE_ACCESS_POINT_ID,
+                    QUICK_PASTE_LABEL,
+                    icon,
+                    false,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            com.akshaykadam.pixelboard.extension.keyboard.VixaQuickPasteRuntime
+                                    .pasteFromToolbar(appContext);
+                        }
+                    });
+            if (pasteDef != null) {
+                classes.notifyUpdate.invoke(null, pasteDef, Boolean.TRUE, new int[]{0, holderId});
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "syncQuickPasteAccessPoint failed", t);
         }
     }
 
@@ -177,12 +209,14 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
         if (appContext == null) {
             appContext = context;
         }
-        boolean next = !GboardRamblerSettings.isIndicNativeScriptEnabled(appContext);
-        GboardRamblerSettings.writeIndicNativeScriptEnabled(appContext, next);
+        boolean next = !GboardRamblerSettings.isBnNativeStandardVoiceEnabled(appContext);
+        GboardRamblerSettings.writeBnNativeStandardVoiceEnabled(appContext, next);
         syncAccessPoint(appContext);
         showToastMessage(
                 appContext,
-                next ? "Script: \u09AC\u09BE\u0982\u09B2\u09BE (Native)" : "Script: Banglish (Roman)");
+                next
+                        ? "Bangla Voice: \u09AC\u09BE\u0982\u09B2\u09BE (Standard)"
+                        : "Bangla Voice: Avro (Rambler)");
     }
 
     private static void showStatusToast(final Context context, final boolean enabled) {
@@ -463,10 +497,39 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
         return created;
     }
 
+    private static Icon getOrCreatePasteIcon() {
+        Icon existing = cachedPasteIcon;
+        if (existing != null) {
+            return existing;
+        }
+        Bitmap bitmap = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setColor(Color.WHITE);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(4.5f);
+        stroke.setStrokeJoin(Paint.Join.ROUND);
+        // Clipboard body
+        canvas.drawRoundRect(new RectF(17f, 18f, 55f, 60f), 6f, 6f, stroke);
+        // Top clip bar
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setColor(Color.WHITE);
+        fill.setStyle(Paint.Style.FILL);
+        canvas.drawRoundRect(new RectF(27f, 11f, 45f, 22f), 4f, 4f, fill);
+        // Inner lines
+        canvas.drawRoundRect(new RectF(26f, 33f, 46f, 37f), 2f, 2f, fill);
+        canvas.drawRoundRect(new RectF(26f, 44f, 41f, 48f), 2f, 2f, fill);
+
+        Icon created = Icon.createWithBitmap(bitmap);
+        cachedPasteIcon = created;
+        return created;
+    }
+
     static void resetForTesting() {
         cachedIcon = null;
         cachedNativeScriptIcon = null;
         cachedBanglishIcon = null;
+        cachedPasteIcon = null;
         cachedClasses = null;
         resolutionAttempted = false;
     }

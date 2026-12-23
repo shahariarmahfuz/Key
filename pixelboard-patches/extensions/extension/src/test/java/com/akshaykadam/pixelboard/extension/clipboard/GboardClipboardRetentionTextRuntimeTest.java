@@ -25,9 +25,9 @@ public class GboardClipboardRetentionTextRuntimeTest {
     }
 
     @Test
-    public void unsetRetentionIsTheAdvertised24Hours() {
-        assertEquals("24", GboardClipboardHistorySettings.DEFAULT_DURATION);
-        assertEquals("24", GboardClipboardHistorySettings.readGboardDuration(context));
+    public void unsetRetentionIsNever() {
+        assertEquals("876000", GboardClipboardHistorySettings.DEFAULT_DURATION);
+        assertEquals("876000", GboardClipboardHistorySettings.readGboardDuration(context));
         assertFalse(GboardClipboardHistorySettings.isOneHourRetention(context));
     }
 

@@ -1719,7 +1719,7 @@ public final class GboardPatchesSettingsActivity extends Activity
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         footerVersionView = new TextView(this);
-        footerVersionView.setText("PixelBoard " + resolvePatchVersion());
+        footerVersionView.setText("Vixa Keyboard " + resolvePatchVersion() + " \u2022 GPL-3.0 (PixelBoard)");
         footerVersionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         footerVersionView.setTextColor(palette.textSecondary);
         footerVersionView.setGravity(Gravity.CENTER);
@@ -4090,11 +4090,11 @@ public final class GboardPatchesSettingsActivity extends Activity
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         card.addView(categoryLabel, catParams);
 
-        // Main Title (e.g. "PixelBoard v1.3.7")
+        // Main Title
         TextView titleView = new TextView(this);
         String displayTitle = section.getTitle();
         if (displayTitle == null || displayTitle.isEmpty()) {
-            displayTitle = "PixelBoard v1.3.4";
+            displayTitle = "Vixa Keyboard";
         }
         titleView.setText(displayTitle);
         titleView.setTextColor(palette.textPrimary);

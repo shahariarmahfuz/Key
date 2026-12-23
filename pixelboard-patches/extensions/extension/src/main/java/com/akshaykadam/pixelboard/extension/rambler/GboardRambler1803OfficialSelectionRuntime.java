@@ -19,8 +19,56 @@ public final class GboardRambler1803OfficialSelectionRuntime {
             new ThreadLocal<Integer>();
 
     private static volatile Boolean officialRamblerSelected;
+    private static volatile String activeLanguageTag;
 
     private GboardRambler1803OfficialSelectionRuntime() {
+    }
+
+    public static void rememberActiveLanguageTag(Object tagOrString) {
+        if (tagOrString == null) {
+            return;
+        }
+        String raw = tagOrString instanceof String
+                ? (String) tagOrString
+                : GboardRamblerVoiceScriptRuntime.readTagString(tagOrString);
+        if (raw != null && !raw.isEmpty()) {
+            activeLanguageTag = raw;
+        }
+    }
+
+    public static String activeLanguageTag() {
+        return activeLanguageTag;
+    }
+
+    /** Returns true for Bengali tags including regional, transliteration, and phonetic aliases. */
+    public static boolean isBengaliTag(String rawTag) {
+        if (rawTag == null || rawTag.isEmpty()) {
+            return false;
+        }
+        String lower = rawTag.trim().replace('_', '-').toLowerCase(java.util.Locale.ROOT);
+        return lower.equals("bn") || lower.startsWith("bn-");
+    }
+
+    /**
+     * Pure voice-engine router:
+     * <ul>
+     *   <li>If Rambler is disabled in Voice Settings, always Standard ({@code false}).</li>
+     *   <li>If active language is Bengali and Bangla native toggle is ON, Standard ({@code false}).</li>
+     *   <li>If active language is Bengali and Bangla native toggle is OFF, Rambler ({@code true}).</li>
+     *   <li>English and all other languages always route to Rambler ({@code true}).</li>
+     * </ul>
+     */
+    public static boolean resolveVoiceRoute(
+            boolean officialRamblerEnabled,
+            boolean bnNativeStandardEnabled,
+            String languageTag) {
+        if (!officialRamblerEnabled) {
+            return false;
+        }
+        if (isBengaliTag(languageTag) && bnNativeStandardEnabled) {
+            return false;
+        }
+        return true;
     }
 
     public static boolean shouldEnableAgenticDictation() {
@@ -34,7 +82,41 @@ public final class GboardRambler1803OfficialSelectionRuntime {
         if (selected == null) {
             selected = readOfficialSelection();
         }
-        return selected == null || selected.booleanValue();
+        boolean ramblerEnabled = selected == null || selected.booleanValue();
+        if (!ramblerEnabled) {
+            return false;
+        }
+        String tag = activeLanguageTag;
+        if (isBengaliTag(tag)) {
+            Context ctx = resolveContext();
+            boolean bnStandard = GboardRamblerSettings.isBnNativeStandardVoiceEnabled(ctx);
+            return resolveVoiceRoute(true, bnStandard, tag);
+        }
+        return true;
+    }
+
+    public static boolean shouldEnableAgenticDictationForContext(
+            Context context,
+            boolean stockSelected) {
+        if (isDefaultSelectionSuppressed()) {
+            return false;
+        }
+        if (isVoiceSettingsScopeActive()) {
+            return true;
+        }
+        updateOfficialSelection(stockSelected);
+        boolean ramblerEnabled = stockSelected;
+        if (!ramblerEnabled) {
+            Boolean cached = officialRamblerSelected;
+            ramblerEnabled = cached == null || cached.booleanValue();
+        }
+        String tag = activeLanguageTag;
+        if (isBengaliTag(tag)) {
+            Context ctx = context != null ? context : resolveContext();
+            boolean bnStandard = GboardRamblerSettings.isBnNativeStandardVoiceEnabled(ctx);
+            return resolveVoiceRoute(ramblerEnabled, bnStandard, tag);
+        }
+        return ramblerEnabled;
     }
 
     public static void enterVoiceSettingsScope() {
@@ -239,5 +321,6 @@ public final class GboardRambler1803OfficialSelectionRuntime {
         VOICE_SETTINGS_SCOPE_DEPTH.remove();
         DEFAULT_SELECTION_SUPPRESSION_DEPTH.remove();
         officialRamblerSelected = null;
+        activeLanguageTag = null;
     }
 }

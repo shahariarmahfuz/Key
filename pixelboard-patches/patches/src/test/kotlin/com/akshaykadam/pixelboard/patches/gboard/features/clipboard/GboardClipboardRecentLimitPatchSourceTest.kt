@@ -14,7 +14,7 @@ class GboardClipboardRecentLimitPatchSourceTest {
                 "features/clipboard/GboardClipboardRecentLimitPatch.kt",
         )
         assertTrue(source.contains("private const val STOCK_RECENT_COPY_LIMIT = 5"))
-        assertTrue(source.contains("private const val RECENT_COPY_LIMIT = 100"))
+        assertTrue(source.contains("private const val RECENT_COPY_LIMIT = 300"))
         assertTrue(source.contains("\"Lfqr;\",\n    \"k\",\n    listOf(\"Landroid/content/Context;\", \"Z\"),\n    \"Lwns;\","))
         assertTrue(source.contains("\"Lfpn;\",\n    \"call\","))
         assertTrue(source.contains("GboardMethodTarget(\"Lfqn;\", \"F\", emptyList(), \"V\")"))
@@ -61,15 +61,16 @@ class GboardClipboardRecentLimitPatchSourceTest {
     }
 
     @Test
-    fun `default retention patch makes Gboard's unset retention 24 hours`() {
+    fun `default retention patch makes Gboard's unset retention Never`() {
         val source = read(
             "patches/src/main/kotlin/com/akshaykadam/pixelboard/patches/gboard/" +
                 "features/clipboard/GboardClipboardDefaultRetentionPatch.kt",
         )
         assertTrue(source.contains("private const val STOCK_DEFAULT_RETENTION_HOURS = \"1\""))
-        assertTrue(source.contains("private const val DEFAULT_RETENTION_HOURS = \"24\""))
+        assertTrue(source.contains("private const val DEFAULT_RETENTION_HOURS = \"876000\""))
         assertTrue(source.contains("private const val CLIPBOARD_HISTORY_RETENTION_KEY = 0x7f140914"))
         assertTrue(source.contains("private const val CLIPBOARD_HISTORY_RETENTION_KEY_1863 = 0x7f1408fb"))
+        assertTrue(source.contains("private const val CLIPBOARD_HISTORY_RETENTION_KEY_1883 = 0x7f14090c"))
         assertTrue(source.contains("CLIPBOARD_RETENTION_GETTER_1863"))
         assertTrue(source.contains("\"Lfqr;\",\n    \"a\",\n    listOf(\"Landroid/content/Context;\"),\n    \"J\","))
 
@@ -84,7 +85,7 @@ class GboardClipboardRecentLimitPatchSourceTest {
             "extensions/extension/src/main/java/com/akshaykadam/pixelboard/extension/" +
                 "clipboard/GboardClipboardHistorySettings.java",
         )
-        assertTrue(extensionSettings.contains("DEFAULT_DURATION = DURATION_24_HOURS;"))
+        assertTrue(extensionSettings.contains("DEFAULT_DURATION = DURATION_NEVER;"))
     }
 
     @Test

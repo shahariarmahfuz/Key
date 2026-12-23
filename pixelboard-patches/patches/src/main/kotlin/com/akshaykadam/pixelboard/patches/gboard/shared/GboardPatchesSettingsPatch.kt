@@ -37,6 +37,7 @@ import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboar
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboardHapticPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboardSelectionCapsPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboardPopupGuardPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.vixaKeyboardInputPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.launchericon.gboardLauncherIconVisibilityPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.language.gboardLanguageCycleDedupePatch
 import com.akshaykadam.pixelboard.patches.gboard.features.phenotype.gboardPhenotypeBaselinePatch
@@ -70,6 +71,7 @@ internal val gboardPatchesSettingsPatch = resourcePatch(
         gboardKeyboardHapticPatch,
         gboardKeyboardSelectionCapsPatch,
         gboardKeyboardPopupGuardPatch,
+        vixaKeyboardInputPatch,
         gboardExpressiveLookPatch,
         gboardLauncherIconVisibilityPatch,
         gboardLanguageCycleDedupePatch,
@@ -603,6 +605,11 @@ internal fun applyPixelboardStringsOverride(includeUpdater: Boolean = false) = w
                 modified = true
             }
         }
+        val imeNameRegex = Regex("""<string name="ime_name">.*?</string>""")
+        if (imeNameRegex.containsMatchIn(text)) {
+            text = imeNameRegex.replace(text, """<string name="ime_name">Vixa Keyboard</string>""")
+            modified = true
+        }
 
         if (text.contains(">Gboard settings<")) {
             text = text.replace(">Gboard settings<", ">$PIXELBOARD_SETTINGS_TITLE<")
@@ -725,9 +732,9 @@ internal fun Element.setAndroidAttribute(localName: String, value: String) {
     }
 }
 
-internal const val PIXELBOARD_SETTINGS_TITLE = "PixelBoard Settings"
-internal const val PIXELBOARD_SPELL_CHECKER_LABEL = "PixelBoard Spell Checker"
-internal const val PIXELBOARD_SPELL_CHECKER_SETTINGS_LABEL = "PixelBoard Spell Checker Settings"
+internal const val PIXELBOARD_SETTINGS_TITLE = "Vixa Keyboard Settings"
+internal const val PIXELBOARD_SPELL_CHECKER_LABEL = "Vixa Keyboard Spell Checker"
+internal const val PIXELBOARD_SPELL_CHECKER_SETTINGS_LABEL = "Vixa Keyboard Spell Checker Settings"
 internal const val GBOARD_SETTINGS_ACTIVITY_CLASS =
     "com.google.android.apps.inputmethod.latin.preference.SettingsActivity"
 internal const val GBOARD_SPELL_CHECKER_SERVICE_CLASS =
@@ -790,49 +797,49 @@ private val SETTINGS_TITLE_TRANSLATIONS = mapOf(
 )
 
 private val UPDATES_TITLE_TRANSLATIONS = mapOf(
-    "en" to "PixelBoard updates",
-    "es" to "Actualizaciones de PixelBoard",
-    "fr" to "Mises à jour de PixelBoard",
-    "de" to "PixelBoard-Updates",
-    "it" to "Aggiornamenti PixelBoard",
-    "pt" to "Atualizações do PixelBoard",
-    "ru" to "Обновления PixelBoard",
-    "hi" to "PixelBoard अपडेट",
-    "ja" to "PixelBoardのアップデート",
-    "ko" to "PixelBoard 업데이트",
-    "zh" to "PixelBoard 更新",
-    "ar" to "تحديثات PixelBoard",
-    "in" to "Pembaruan PixelBoard",
-    "id" to "Pembaruan PixelBoard",
-    "tr" to "PixelBoard güncellemeleri",
-    "vi" to "Cập nhật PixelBoard",
-    "pl" to "Aktualizacje PixelBoard",
-    "nl" to "PixelBoard-updates",
-    "th" to "อัปเดต PixelBoard",
-    "uk" to "Оновлення PixelBoard",
+    "en" to "Vixa Keyboard updates",
+    "es" to "Actualizaciones de Vixa Keyboard",
+    "fr" to "Mises à jour de Vixa Keyboard",
+    "de" to "Vixa Keyboard-Updates",
+    "it" to "Aggiornamenti Vixa Keyboard",
+    "pt" to "Atualizações do Vixa Keyboard",
+    "ru" to "Обновления Vixa Keyboard",
+    "hi" to "Vixa Keyboard अपडेट",
+    "ja" to "Vixa Keyboardのアップデート",
+    "ko" to "Vixa Keyboard 업데이트",
+    "zh" to "Vixa Keyboard 更新",
+    "ar" to "تحديثات Vixa Keyboard",
+    "in" to "Pembaruan Vixa Keyboard",
+    "id" to "Pembaruan Vixa Keyboard",
+    "tr" to "Vixa Keyboard güncellemeleri",
+    "vi" to "Cập nhật Vixa Keyboard",
+    "pl" to "Aktualizacje Vixa Keyboard",
+    "nl" to "Vixa Keyboard-updates",
+    "th" to "อัปเดต Vixa Keyboard",
+    "uk" to "Оновлення Vixa Keyboard",
 )
 
 private val SHARE_TITLE_TRANSLATIONS = mapOf(
-    "en" to "Share PixelBoard",
-    "es" to "Compartir PixelBoard",
-    "fr" to "Partager PixelBoard",
-    "de" to "PixelBoard teilen",
-    "it" to "Condividi PixelBoard",
-    "pt" to "Compartilhar PixelBoard",
-    "ru" to "Поделиться PixelBoard",
-    "hi" to "PixelBoard साझा करें",
-    "ja" to "PixelBoard を共有",
-    "ko" to "PixelBoard 공유",
-    "zh" to "分享 PixelBoard",
-    "ar" to "مشاركة PixelBoard",
-    "in" to "Bagikan PixelBoard",
-    "id" to "Bagikan PixelBoard",
-    "tr" to "PixelBoard\\'u paylaş",
-    "vi" to "Chia sẻ PixelBoard",
-    "pl" to "Udostępnij PixelBoard",
-    "nl" to "PixelBoard delen",
-    "th" to "แชร์ PixelBoard",
-    "uk" to "Поділитися PixelBoard",
+    "en" to "Share Vixa Keyboard",
+    "es" to "Compartir Vixa Keyboard",
+    "fr" to "Partager Vixa Keyboard",
+    "de" to "Vixa Keyboard teilen",
+    "it" to "Condividi Vixa Keyboard",
+    "pt" to "Compartilhar Vixa Keyboard",
+    "ru" to "Поделиться Vixa Keyboard",
+    "hi" to "Vixa Keyboard साझा करें",
+    "ja" to "Vixa Keyboard を共有",
+    "ko" to "Vixa Keyboard 공유",
+    "zh" to "分享 Vixa Keyboard",
+    "ar" to "مشاركة Vixa Keyboard",
+    "in" to "Bagikan Vixa Keyboard",
+    "id" to "Bagikan Vixa Keyboard",
+    "tr" to "Vixa Keyboard\\'u paylaş",
+    "vi" to "Chia sẻ Vixa Keyboard",
+    "pl" to "Udostępnij Vixa Keyboard",
+    "nl" to "Vixa Keyboard delen",
+    "th" to "แชร์ Vixa Keyboard",
+    "uk" to "Поділитися Vixa Keyboard",
 )
 
 private val CUSTOM_THEMES_TITLE_TRANSLATIONS = mapOf(

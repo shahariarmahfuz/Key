@@ -38,7 +38,7 @@ public final class GboardRamblerDictationRuntime {
     private static final String KEY_USER_PREFERENCES = "user_preferences";
     private static final Pattern INSTRUCTION_TAG_PATTERN =
             Pattern.compile("(?i)</?(user_instruction|custom_instruction)[^>]*>");
-    static final String CUSTOM_INSTRUCTION_WRAPPER =
+    private static final String CUSTOM_INSTRUCTION_WRAPPER =
             "Extremely important!!!:\n"
                     + "<custom_instruction>\n"
                     + "The text between <user_instruction> and </user_instruction> contains "
@@ -83,8 +83,6 @@ public final class GboardRamblerDictationRuntime {
                 }
             }
             if (directives.isEmpty()) {
-                logBn("applyDictationPreferences extIsString=" + (extension instanceof String)
-                        + " hasCtx=" + (context != null) + " attached=false reason=empty_directives");
                 return bundle;
             }
 
@@ -109,23 +107,10 @@ public final class GboardRamblerDictationRuntime {
                 updated.add(String.format(Locale.ROOT, CUSTOM_INSTRUCTION_WRAPPER, combinedDirective));
             }
             bundle.putStringArrayList(KEY_USER_PREFERENCES, updated);
-            logBn("applyDictationPreferences extIsString=" + (extension instanceof String)
-                    + " hasCtx=" + (context != null)
-                    + " verbatim=" + verbatimMode
-                    + " hasCustom=" + (customInstruction != null && !customInstruction.isEmpty())
-                    + " replacedExisting=" + replacedExisting
-                    + " prefsCount=" + updated.size());
         } catch (Throwable t) {
             Log.w(TAG, "Failed to apply dictation user_preferences", t);
         }
         return bundle;
-    }
-
-    private static void logBn(String message) {
-        try {
-            Log.d("PixelBoardBnScript", message);
-        } catch (Throwable ignored) {
-        }
     }
 
     /**
