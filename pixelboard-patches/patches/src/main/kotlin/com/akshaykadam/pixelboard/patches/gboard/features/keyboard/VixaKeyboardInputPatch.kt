@@ -98,7 +98,6 @@ internal val vixaKeyboardInputPatch = bytecodePatch(
                     if-eqz v0, :vixa_continue_handle
                     const/4 v0, 0x1
                     return v0
-                    :vixa_continue_handle
                 """.trimIndent(),
                 ExternalLabel("vixa_continue_handle", handleInstructions.first()),
             )
