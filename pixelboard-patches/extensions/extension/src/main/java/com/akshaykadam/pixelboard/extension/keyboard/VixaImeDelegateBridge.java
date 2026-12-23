@@ -177,6 +177,12 @@ public final class VixaImeDelegateBridge {
             if (commit == null) {
                 return false;
             }
+            if (cachedFinishComposing != null) {
+                try {
+                    cachedFinishComposing.invoke(delegate);
+                } catch (Throwable ignored) {
+                }
+            }
             if (commit.getParameterTypes().length == 2) {
                 commit.invoke(delegate, text, Integer.valueOf(1));
             } else {
@@ -189,36 +195,120 @@ public final class VixaImeDelegateBridge {
     }
 
     /**
-     * Best-effort {@code performContextMenuAction(android.R.id.paste)} via Gboard's
-     * active InputConnection wrapper ({@code Lpfg;.x(I)V} / {@code Lpez;.x(I)V}).
+     * Invokes {@code InputConnection.performContextMenuAction(android.R.id.paste)} via Gboard
+     * 18.8.3's {@code Lpaf;.p -> Lpac;.P(Lpgc.b) -> Lpfg;/Lpez;} path, reading the underlying
+     * {@link InputConnection} from {@code Lpez;.b.j.n()} when available so the true boolean
+     * result determines whether to run the {@link android.content.ClipboardManager} fallback.
      */
     public static boolean tryContextMenuPaste(Object delegate) {
         if (delegate == null) {
             return false;
         }
         try {
-            // Walk direct fields looking for an InputConnectionWrapper (Lpez; / Lpfg;)
-            // or a live android.view.inputmethod.InputConnection.
-            InputConnection ic = findInputConnection(delegate);
-            if (ic != null) {
-                return ic.performContextMenuAction(android.R.id.paste);
-            }
-            Method paste = findMethod(delegate.getClass(), "x", int.class);
-            if (paste != null) {
-                paste.invoke(delegate, Integer.valueOf(android.R.id.paste));
-                return true;
-            }
-            // If delegate wraps another Lpac; (e.g. Lpaf;.p), check one hop inward.
-            Field inner = findField(delegate.getClass(), "p");
-            if (inner != null) {
-                Object innerObj = inner.get(delegate);
-                if (innerObj != null && innerObj != delegate) {
-                    return tryContextMenuPaste(innerObj);
-                }
-            }
-            return false;
+            return tryContextMenuPasteInternal(delegate, 0);
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    private static boolean tryContextMenuPasteInternal(Object target, int depth) throws Exception {
+        if (target == null || depth > 3) {
+            return false;
+        }
+        InputConnection directIc = findInputConnection(target);
+        if (directIc != null) {
+            return directIc.performContextMenuAction(android.R.id.paste);
+        }
+        // Gboard 18.8.3: Lpac.P(Lpgc) -> Lpfg (runtime Lpez).
+        Object editor = invokeGetEditor(target);
+        if (editor != null) {
+            InputConnection editorIc = resolveEditorInputConnection(editor);
+            if (editorIc != null) {
+                return editorIc.performContextMenuAction(android.R.id.paste);
+            }
+            Method paste = findMethod(editor.getClass(), "x", int.class);
+            if (paste != null) {
+                paste.invoke(editor, Integer.valueOf(android.R.id.paste));
+                return true;
+            }
+        }
+        // Follow Lpaf.p (Lpac) wrapper inward.
+        Field inner = findField(target.getClass(), "p");
+        if (inner != null) {
+            Object innerObj = inner.get(target);
+            if (innerObj != null && innerObj != target) {
+                return tryContextMenuPasteInternal(innerObj, depth + 1);
+            }
+        }
+        return false;
+    }
+
+    private static Object invokeGetEditor(Object delegate) {
+        try {
+            ensureMethods(delegate);
+            Method getEditor = cachedGetEditor;
+            if (getEditor == null) {
+                getEditor = findMethodByNameAndParams(delegate.getClass(), "P", 1);
+            }
+            if (getEditor == null) {
+                return null;
+            }
+            Class<?> paramType = getEditor.getParameterTypes()[0];
+            if (paramType == int.class || paramType == boolean.class) {
+                return null;
+            }
+            Object reason = resolveChangeReason(paramType);
+            if (reason == null) {
+                return null;
+            }
+            return getEditor.invoke(delegate, reason);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** Reads {@code Lpgc.b} (IME) falling back to {@code Lpgc.a} (UNKNOWN). */
+    private static Object resolveChangeReason(Class<?> reasonClass) {
+        String[] candidates = new String[]{"b", "a"};
+        for (String name : candidates) {
+            try {
+                Field f = reasonClass.getDeclaredField(name);
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                        && reasonClass.isAssignableFrom(f.getType())) {
+                    f.setAccessible(true);
+                    Object val = f.get(null);
+                    if (val != null) {
+                        return val;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    /** Extracts the live {@link InputConnection} from {@code Lpez;.b (Lpfw;) -> j (Lpfp;) -> n()}. */
+    private static InputConnection resolveEditorInputConnection(Object editor) {
+        InputConnection direct = findInputConnection(editor);
+        if (direct != null) {
+            return direct;
+        }
+        try {
+            Field bField = findField(editor.getClass(), "b");
+            Object holder = bField != null ? bField.get(editor) : null;
+            if (holder == null) {
+                return null;
+            }
+            Field jField = findField(holder.getClass(), "j");
+            Object provider = jField != null ? jField.get(holder) : null;
+            if (provider == null) {
+                return null;
+            }
+            Method nMethod = findMethod(provider.getClass(), "n");
+            Object ic = nMethod != null ? nMethod.invoke(provider) : null;
+            return ic instanceof InputConnection ? (InputConnection) ic : null;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 

@@ -80,6 +80,75 @@ public class VixaFeaturesTest {
         assertNull(VixaQuickPasteRuntime.readClipboardText(null));
     }
 
+    @Test
+    public void optionAGateAndDelayFallbackMatchLatinVOnlyAndClampDelay() {
+        FakeSoftKeyDef latinV = FakeSoftKeyDef.withPrimaryKey('v', "v");
+        FakeSoftKeyDef latinUpperV = FakeSoftKeyDef.withPrimaryKey('V', "V");
+        FakeSoftKeyDef latinC = FakeSoftKeyDef.withPrimaryKey('c', "c");
+        FakeSoftKeyDef banglaKey = FakeSoftKeyDef.withPrimaryKey(0, "\u09AD");
+
+        com.google.android.libraries.inputmethod.metadata.ActionDef pressDef =
+                new com.google.android.libraries.inputmethod.metadata.ActionDef(
+                        FakeAction.PRESS, Collections.emptyList());
+        com.google.android.libraries.inputmethod.metadata.ActionDef longPressDef =
+                new com.google.android.libraries.inputmethod.metadata.ActionDef(
+                        FakeAction.LONG_PRESS, Collections.emptyList());
+
+        assertTrue(VixaQuickPasteRuntime.shouldForceLongPressForV(new FakeQmf(latinV, 220L), pressDef));
+        assertTrue(VixaQuickPasteRuntime.shouldForceLongPressForV(new FakeQmf(latinUpperV, 220L), pressDef));
+        assertFalse(VixaQuickPasteRuntime.shouldForceLongPressForV(new FakeQmf(latinV, 220L), longPressDef));
+        assertFalse(VixaQuickPasteRuntime.shouldForceLongPressForV(new FakeQmf(latinC, 220L), pressDef));
+        assertFalse(VixaQuickPasteRuntime.shouldForceLongPressForV(new FakeQmf(banglaKey, 220L), pressDef));
+
+        assertEquals(250, VixaQuickPasteRuntime.clampLongPressDelayMs(0L));
+        assertEquals(200, VixaQuickPasteRuntime.clampLongPressDelayMs(120L));
+        assertEquals(300, VixaQuickPasteRuntime.clampLongPressDelayMs(300L));
+        assertEquals(400, VixaQuickPasteRuntime.clampLongPressDelayMs(750L));
+
+        assertEquals(220, VixaQuickPasteRuntime.resolveLongPressDelayForV(new FakeQmf(latinV, 220L), -1));
+        assertEquals(200, VixaQuickPasteRuntime.resolveLongPressDelayForV(new FakeQmf(latinV, 100L), -1));
+        assertEquals(400, VixaQuickPasteRuntime.resolveLongPressDelayForV(new FakeQmf(latinV, 900L), -1));
+        assertEquals(250, VixaQuickPasteRuntime.resolveLongPressDelayForV(new FakeQmf(latinV, 0L), -1));
+        // Non-negative delay and non-V keys stay unchanged
+        assertEquals(310, VixaQuickPasteRuntime.resolveLongPressDelayForV(new FakeQmf(latinV, 220L), 310));
+        assertEquals(-1, VixaQuickPasteRuntime.resolveLongPressDelayForV(new FakeQmf(latinC, 220L), -1));
+        assertEquals(-1, VixaQuickPasteRuntime.resolveLongPressDelayForV(new FakeQmf(banglaKey, 220L), -1));
+    }
+
+    @Test
+    public void followUpLatinVIsSuppressedOnceAfterPasteAndClearedOnNextDown() {
+        FakeSoftKeyDef latinV = FakeSoftKeyDef.withPrimaryKey('v', "v");
+        FakeSoftKeyDef latinC = FakeSoftKeyDef.withPrimaryKey('c', "c");
+        com.google.android.libraries.inputmethod.metadata.ActionDef pressDef =
+                new com.google.android.libraries.inputmethod.metadata.ActionDef(
+                        FakeAction.PRESS, Collections.emptyList());
+
+        VixaQuickPasteRuntime.markFollowUpVSuppressed(1000L);
+        assertFalse(VixaQuickPasteRuntime.handleLongPressEvent(null, null, FakeAction.PRESS, latinC, 'c', "c"));
+        // Single raced PRESS 'v' after paste is swallowed
+        assertTrue(VixaQuickPasteRuntime.handleLongPressEvent(null, null, FakeAction.PRESS, latinV, 'v', "v"));
+        // Subsequent intentional 'v' tap is NOT swallowed
+        assertFalse(VixaQuickPasteRuntime.handleLongPressEvent(null, null, FakeAction.PRESS, latinV, 'v', "v"));
+
+        // Fresh finger-down clears any unconsumed suppression window immediately
+        VixaQuickPasteRuntime.markFollowUpVSuppressed(1000L);
+        assertTrue(VixaQuickPasteRuntime.shouldForceLongPressForV(new FakeQmf(latinV, 250L), pressDef));
+        assertFalse(VixaQuickPasteRuntime.consumeSuppressedFollowUpV(1050L));
+    }
+
+    @Test
+    public void imeBridgeUsesLpacPAndLpfgXAndFinishesComposingBeforeCommit() {
+        FakeEditor editor = new FakeEditor();
+        FakeDelegate delegate = new FakeDelegate(new FakeInnerPac(editor));
+        assertTrue(VixaImeDelegateBridge.tryContextMenuPaste(delegate));
+        assertEquals(android.R.id.paste, editor.lastMenuAction);
+
+        assertTrue(VixaImeDelegateBridge.commitText(delegate, "pasted"));
+        assertTrue(delegate.finishComposingCalled);
+        assertEquals("pasted", delegate.lastCommittedText);
+        assertEquals(1, delegate.lastCommittedCursor);
+    }
+
     // --- Smart Bangla / Banglish Voice Auto-Router ---
 
     @Test
@@ -330,6 +399,67 @@ public class VixaFeaturesTest {
         @SuppressWarnings("unused")
         public com.google.android.libraries.inputmethod.metadata.ActionDef a(FakeAction action) {
             return action == FakeAction.PRESS ? press : null;
+        }
+    }
+
+    private static final class FakeDuration {
+        private final long millis;
+        FakeDuration(long millis) { this.millis = millis; }
+        @SuppressWarnings("unused")
+        public long toMillis() { return millis; }
+    }
+
+    private static final class FakeCallback {
+        private final FakeDuration duration;
+        FakeCallback(long millis) { this.duration = new FakeDuration(millis); }
+        @SuppressWarnings("unused")
+        public FakeDuration e() { return duration; }
+    }
+
+    private static final class FakeQmf {
+        private final FakeSoftKeyDef keyDef;
+        @SuppressWarnings("unused") public final FakeCallback s;
+
+        FakeQmf(FakeSoftKeyDef keyDef, long delayMs) {
+            this.keyDef = keyDef;
+            this.s = new FakeCallback(delayMs);
+        }
+
+        @SuppressWarnings("unused")
+        public FakeSoftKeyDef n() { return keyDef; }
+    }
+
+    private static final class FakeReason {
+        @SuppressWarnings("unused") public static final FakeReason b = new FakeReason();
+        @SuppressWarnings("unused") public static final FakeReason a = new FakeReason();
+    }
+
+    private static final class FakeEditor {
+        int lastMenuAction;
+        @SuppressWarnings("unused")
+        public void x(int action) { lastMenuAction = action; }
+    }
+
+    private static final class FakeInnerPac {
+        private final FakeEditor editor;
+        FakeInnerPac(FakeEditor editor) { this.editor = editor; }
+        @SuppressWarnings("unused")
+        public FakeEditor P(FakeReason reason) { return reason == FakeReason.b ? editor : null; }
+    }
+
+    private static final class FakeDelegate {
+        @SuppressWarnings("unused") public final FakeInnerPac p;
+        boolean finishComposingCalled;
+        CharSequence lastCommittedText;
+        int lastCommittedCursor;
+
+        FakeDelegate(FakeInnerPac inner) { this.p = inner; }
+        @SuppressWarnings("unused")
+        public void j() { finishComposingCalled = true; }
+        @SuppressWarnings("unused")
+        public void e(CharSequence text, int cursor) {
+            lastCommittedText = text;
+            lastCommittedCursor = cursor;
         }
     }
 }

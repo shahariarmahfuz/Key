@@ -42,6 +42,7 @@ public final class GboardFeaturesMenuAccessibilityRuntime {
             if (!isVisible(view)) {
                 return;
             }
+            GboardRamblerVerbatimAccessPointRuntime.syncAccessPoint(view.getContext());
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                 if (view.getAccessibilityPaneTitle() == null) {
                     view.setAccessibilityPaneTitle(resolvePaneTitle(view));

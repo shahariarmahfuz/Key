@@ -5,6 +5,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -32,15 +34,25 @@ public final class VixaQuickPasteRuntime {
     public static final String PREF_KEY_LONG_PRESS_V_PASTE = "pref_vixa_long_press_v_paste";
     public static final boolean DEFAULT_LONG_PRESS_V_PASTE = true;
 
+    static final int MIN_LONG_PRESS_DELAY_MS = 200;
+    static final int MAX_LONG_PRESS_DELAY_MS = 400;
+    static final int DEFAULT_LONG_PRESS_DELAY_MS = 250;
+
     private static final long PASTE_DEBOUNCE_MS = 350L;
+    private static final long FOLLOW_UP_SUPPRESS_WINDOW_MS = 500L;
     private static final int KEYCODE_V_LOWER = 'v';
     private static final int KEYCODE_V_UPPER = 'V';
     private static final int ANDROID_KEYCODE_V = 50;
 
     private static volatile long lastLongPressPasteAtMs;
+    private static volatile long suppressFollowUpVUntilMs;
     private static volatile Object cachedLongPressEnum;
     private static volatile Object cachedPressEnum;
     private static volatile Method cachedActionGetter;
+    private static volatile Method cachedQmfSoftKeyGetter;
+    private static volatile Field cachedQmfSoftKeyViewField;
+    private static volatile Field cachedQmfCallbackField;
+    private static volatile Method cachedCallbackDelayMethod;
     private static volatile Field cachedActionField;
     private static volatile Field cachedKeyDatasField;
     private static volatile Field cachedKeyCodeField;
@@ -100,6 +112,62 @@ public final class VixaQuickPasteRuntime {
         return primaryKeyCode == KEYCODE_V_LOWER
                 || primaryKeyCode == KEYCODE_V_UPPER
                 || primaryKeyCode == ANDROID_KEYCODE_V;
+    }
+
+    /** Clamps a configured long-press delay (ms) into {@code [200, 400]}, defaulting to {@code 250}. */
+    public static int clampLongPressDelayMs(long rawDelayMs) {
+        if (rawDelayMs <= 0L) {
+            return DEFAULT_LONG_PRESS_DELAY_MS;
+        }
+        if (rawDelayMs < MIN_LONG_PRESS_DELAY_MS) {
+            return MIN_LONG_PRESS_DELAY_MS;
+        }
+        if (rawDelayMs > MAX_LONG_PRESS_DELAY_MS) {
+            return MAX_LONG_PRESS_DELAY_MS;
+        }
+        return (int) rawDelayMs;
+    }
+
+    /**
+     * Hook called from {@code Lqmf;.o} when {@code Lqmf;.ag(ActionDef)} returns {@code false}.
+     * Forces Gboard's native {@code Lqmf;.B()V} long-press scheduler strictly for {@code PRESS}
+     * on Latin {@code v}/{@code V} when Quick Paste is enabled. Also clears any prior follow-up
+     * suppression window on each fresh finger-down.
+     */
+    public static boolean shouldForceLongPressForV(Object qmf, Object actionDef) {
+        if (qmf == null || actionDef == null) {
+            return false;
+        }
+        if (!isPressActionDef(actionDef)) {
+            return false;
+        }
+        Object softKeyDef = readQmfSoftKeyDef(qmf);
+        if (!isLatinVSoftKey(softKeyDef)) {
+            return false;
+        }
+        suppressFollowUpVUntilMs = 0L;
+        Context context = resolveQmfContext(qmf);
+        return isLongPressVPasteEnabled(context);
+    }
+
+    /**
+     * Hook called from {@code Lqmf;.B()V} when {@code softKeyDef.o < 0} (e.g., "Long-press for
+     * symbols" is OFF). Returns a clamped long-press delay for Latin {@code v}/{@code V} when
+     * Quick Paste is enabled, or {@code currentDelay} unchanged for every other key.
+     */
+    public static int resolveLongPressDelayForV(Object qmf, int currentDelay) {
+        if (currentDelay >= 0 || qmf == null) {
+            return currentDelay;
+        }
+        Object softKeyDef = readQmfSoftKeyDef(qmf);
+        if (!isLatinVSoftKey(softKeyDef)) {
+            return currentDelay;
+        }
+        Context context = resolveQmfContext(qmf);
+        if (!isLongPressVPasteEnabled(context)) {
+            return currentDelay;
+        }
+        return clampLongPressDelayMs(readConfiguredLongPressDelayMs(qmf));
     }
 
     /**
@@ -172,19 +240,14 @@ public final class VixaQuickPasteRuntime {
         if (!isLatinVSoftKey(softKeyDef)) {
             return false;
         }
-        long now = SystemClock.uptimeMillis();
-        if (now - lastLongPressPasteAtMs >= PASTE_DEBOUNCE_MS) {
-            lastLongPressPasteAtMs = now;
-            pasteWithFeedback(context, VixaImeDelegateBridge.activeDelegate(), hapticView);
-        }
+        triggerDebouncedPaste(context, VixaImeDelegateBridge.activeDelegate(), hapticView);
         return true;
     }
 
     /**
-     * Hook called from Gboard 18.8.3's long-press timer runnable ({@code Lpyg;.run()})
+     * Hook called from Gboard 18.8.3's long-press timer runnable ({@code Lpyg;.run()}, case 13)
      * right before {@code Lqmf;.l(Lqdz.LONG_PRESS)}. Fires immediately on long-press of
-     * Latin {@code v}/{@code V} whether "Long-press for symbols" is ON or OFF and even when
-     * {@code Lqmf;.F} is skipped.
+     * Latin {@code v}/{@code V} whether "Long-press for symbols" is ON or OFF.
      */
     public static boolean handleLongPressTimeout(Object softKeyDef, View softKeyView) {
         if (softKeyDef == null) {
@@ -202,6 +265,7 @@ public final class VixaQuickPasteRuntime {
         if (!isLatinVSoftKey(softKeyDef)) {
             return false;
         }
+        markFollowUpVSuppressed(safeUptimeMillis());
         if (softKeyView != null) {
             try {
                 softKeyView.setPressed(false);
@@ -210,18 +274,15 @@ public final class VixaQuickPasteRuntime {
         }
         Object delegate = VixaImeDelegateBridge.activeDelegate();
         if (context != null && delegate != null) {
-            long now = SystemClock.uptimeMillis();
-            if (now - lastLongPressPasteAtMs >= PASTE_DEBOUNCE_MS) {
-                lastLongPressPasteAtMs = now;
-                pasteWithFeedback(context, delegate, softKeyView);
-            }
+            triggerDebouncedPaste(context, delegate, softKeyView);
         }
         return true;
     }
 
     /**
-     * Hook called from {@code LatinIme->p(Lojj;)Z} on {@code LONG_PRESS} events.
-     * Consumes Latin {@code v}/{@code V} long-press and pastes if not already pasted by popup hook.
+     * Hook called from {@code LatinIme->p(Lojj;)Z}. Consumes either a {@code LONG_PRESS}
+     * Latin {@code v}/{@code V} event OR a single raced follow-up {@code PRESS} {@code v}/{@code V}
+     * event immediately after {@link #handleLongPressTimeout} fired.
      */
     public static boolean handleLongPressEvent(
             Context context,
@@ -233,23 +294,22 @@ public final class VixaQuickPasteRuntime {
         if (imeDelegate != null) {
             VixaImeDelegateBridge.remember(context, imeDelegate);
         }
+        boolean matchV = softKeyDef != null
+                ? isLatinVSoftKey(softKeyDef)
+                : isLongPressVPasteTrigger(true, true, keyCode, keyData);
+        if (matchV && consumeSuppressedFollowUpV(safeUptimeMillis())) {
+            return true;
+        }
         if (!isLongPressEnum(keyAction)) {
             return false;
         }
         if (!isLongPressVPasteEnabled(context)) {
             return false;
         }
-        boolean match = softKeyDef != null
-                ? isLatinVSoftKey(softKeyDef)
-                : isLongPressVPasteTrigger(true, true, keyCode, keyData);
-        if (!match) {
+        if (!matchV) {
             return false;
         }
-        long now = SystemClock.uptimeMillis();
-        if (now - lastLongPressPasteAtMs >= PASTE_DEBOUNCE_MS) {
-            lastLongPressPasteAtMs = now;
-            pasteWithFeedback(context, imeDelegate, null);
-        }
+        triggerDebouncedPaste(context, imeDelegate, null);
         return true;
     }
 
@@ -257,7 +317,64 @@ public final class VixaQuickPasteRuntime {
     public static boolean pasteFromToolbar(Context context) {
         Context effective = context != null ? context : VixaImeDelegateBridge.activeContext();
         Object delegate = VixaImeDelegateBridge.activeDelegate();
-        return pasteWithFeedback(effective, delegate, null);
+        return performPaste(effective, delegate, null);
+    }
+
+    static boolean performPaste(Context context, Object delegate, View hapticView) {
+        return pasteWithFeedback(context, delegate, hapticView);
+    }
+
+    private static void triggerDebouncedPaste(
+            final Context context,
+            final Object delegate,
+            final View hapticView) {
+        long now = safeUptimeMillis();
+        if (now > 0L && now - lastLongPressPasteAtMs < PASTE_DEBOUNCE_MS) {
+            return;
+        }
+        lastLongPressPasteAtMs = now;
+        markFollowUpVSuppressed(now);
+        Runnable task = new Runnable() {
+            @Override
+            public void run() {
+                pasteWithFeedback(context, delegate, hapticView);
+            }
+        };
+        runOnMainThread(task);
+    }
+
+    private static void runOnMainThread(Runnable task) {
+        try {
+            Looper main = Looper.getMainLooper();
+            if (main == null || Looper.myLooper() == main) {
+                task.run();
+            } else {
+                new Handler(main).post(task);
+            }
+        } catch (Throwable ignored) {
+            task.run();
+        }
+    }
+
+    static void markFollowUpVSuppressed(long nowMs) {
+        suppressFollowUpVUntilMs = nowMs > 0L ? nowMs + FOLLOW_UP_SUPPRESS_WINDOW_MS : 1L;
+    }
+
+    static boolean consumeSuppressedFollowUpV(long nowMs) {
+        long until = suppressFollowUpVUntilMs;
+        if (until == 0L) {
+            return false;
+        }
+        suppressFollowUpVUntilMs = 0L;
+        return until == 1L || nowMs <= until;
+    }
+
+    private static long safeUptimeMillis() {
+        try {
+            return SystemClock.uptimeMillis();
+        } catch (Throwable ignored) {
+            return 0L;
+        }
     }
 
     static boolean pasteWithFeedback(Context context, Object delegate, View hapticView) {
@@ -265,13 +382,11 @@ public final class VixaQuickPasteRuntime {
             return false;
         }
         CharSequence clipText = readClipboardText(context);
-        if (clipText == null || clipText.length() == 0) {
-            return false;
-        }
         boolean pasted = false;
         if (VixaImeDelegateBridge.tryContextMenuPaste(delegate)) {
             pasted = true;
-        } else if (VixaImeDelegateBridge.commitText(delegate, clipText)) {
+        } else if (clipText != null && clipText.length() > 0
+                && VixaImeDelegateBridge.commitText(delegate, clipText)) {
             pasted = true;
         }
         if (pasted) {
@@ -375,6 +490,21 @@ public final class VixaQuickPasteRuntime {
         return false;
     }
 
+    private static boolean isPressEnum(Object action) {
+        if (action == null) {
+            return false;
+        }
+        Object cached = cachedPressEnum;
+        if (cached != null) {
+            return action == cached;
+        }
+        if (action instanceof Enum && "PRESS".equals(((Enum<?>) action).name())) {
+            cachedPressEnum = action;
+            return true;
+        }
+        return false;
+    }
+
     private static boolean isLongPressActionDef(Object actionDef) {
         try {
             Field f = cachedActionField;
@@ -386,6 +516,97 @@ public final class VixaQuickPasteRuntime {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static boolean isPressActionDef(Object actionDef) {
+        try {
+            Field f = cachedActionField;
+            if (f == null || f.getDeclaringClass() != actionDef.getClass()) {
+                f = findField(actionDef.getClass(), "c");
+                cachedActionField = f;
+            }
+            return f != null && isPressEnum(f.get(actionDef));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static Object readQmfSoftKeyDef(Object qmf) {
+        if (qmf == null) {
+            return null;
+        }
+        try {
+            Method getter = cachedQmfSoftKeyGetter;
+            if (getter == null || getter.getDeclaringClass() != qmf.getClass()) {
+                getter = qmf.getClass().getDeclaredMethod("n");
+                getter.setAccessible(true);
+                cachedQmfSoftKeyGetter = getter;
+            }
+            return getter.invoke(qmf);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Context resolveQmfContext(Object qmf) {
+        try {
+            Field viewField = cachedQmfSoftKeyViewField;
+            if (viewField == null || viewField.getDeclaringClass() != qmf.getClass()) {
+                viewField = findField(qmf.getClass(), "n");
+                cachedQmfSoftKeyViewField = viewField;
+            }
+            Object viewObj = viewField != null ? viewField.get(qmf) : null;
+            if (viewObj instanceof View) {
+                Context ctx = ((View) viewObj).getContext();
+                if (ctx != null) {
+                    return ctx;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return VixaImeDelegateBridge.activeContext();
+    }
+
+    private static long readConfiguredLongPressDelayMs(Object qmf) {
+        try {
+            Field cbField = cachedQmfCallbackField;
+            if (cbField == null || cbField.getDeclaringClass() != qmf.getClass()) {
+                cbField = findField(qmf.getClass(), "s");
+                cachedQmfCallbackField = cbField;
+            }
+            Object cb = cbField != null ? cbField.get(qmf) : null;
+            if (cb == null) {
+                return 0L;
+            }
+            Method delayMethod = cachedCallbackDelayMethod;
+            if (delayMethod == null || delayMethod.getDeclaringClass() != cb.getClass()) {
+                delayMethod = findNoArgMethod(cb.getClass(), "e");
+                cachedCallbackDelayMethod = delayMethod;
+            }
+            Object duration = delayMethod != null ? delayMethod.invoke(cb) : null;
+            if (duration == null) {
+                return 0L;
+            }
+            Method toMillis = duration.getClass().getMethod("toMillis");
+            Object val = toMillis.invoke(duration);
+            return val instanceof Number ? ((Number) val).longValue() : 0L;
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    private static Method findNoArgMethod(Class<?> cls, String name) {
+        Class<?> cur = cls;
+        while (cur != null && cur != Object.class) {
+            try {
+                Method m = cur.getDeclaredMethod(name);
+                m.setAccessible(true);
+                return m;
+            } catch (NoSuchMethodException ignored) {
+                cur = cur.getSuperclass();
+            }
+        }
+        return null;
     }
 
     private static Object resolvePressActionDef(Object softKeyDef) {
@@ -451,9 +672,14 @@ public final class VixaQuickPasteRuntime {
 
     static void resetForTests() {
         lastLongPressPasteAtMs = 0L;
+        suppressFollowUpVUntilMs = 0L;
         cachedLongPressEnum = null;
         cachedPressEnum = null;
         cachedActionGetter = null;
+        cachedQmfSoftKeyGetter = null;
+        cachedQmfSoftKeyViewField = null;
+        cachedQmfCallbackField = null;
+        cachedCallbackDelayMethod = null;
         cachedActionField = null;
         cachedKeyDatasField = null;
         cachedKeyCodeField = null;

@@ -118,7 +118,7 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
                 Log.w(TAG, "buildAccessPointDef returned null");
                 return;
             }
-            classes.notifyUpdate.invoke(null, accessPointDef, Boolean.TRUE, new int[]{0, holderId});
+            classes.notifyUpdate.invoke(null, accessPointDef, Boolean.FALSE, new int[]{0, holderId});
             syncIndicScriptAccessPoint(appContext, classes, holderId);
             syncQuickPasteAccessPoint(appContext, classes, holderId);
         } catch (Throwable t) {
@@ -150,7 +150,7 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
                         }
                     });
             if (scriptDef != null) {
-                classes.notifyUpdate.invoke(null, scriptDef, Boolean.TRUE, new int[]{0, holderId});
+                classes.notifyUpdate.invoke(null, scriptDef, Boolean.FALSE, new int[]{0, holderId});
             }
         } catch (Throwable t) {
             Log.w(TAG, "syncIndicScriptAccessPoint failed", t);
@@ -180,7 +180,7 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
                         }
                     });
             if (pasteDef != null) {
-                classes.notifyUpdate.invoke(null, pasteDef, Boolean.TRUE, new int[]{0, holderId});
+                classes.notifyUpdate.invoke(null, pasteDef, Boolean.FALSE, new int[]{0, holderId});
             }
         } catch (Throwable t) {
             Log.w(TAG, "syncQuickPasteAccessPoint failed", t);
@@ -284,6 +284,7 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
         }
         classes.setExtra.invoke(builder, "highlighted", Boolean.valueOf(highlighted));
         classes.setExtra.invoke(builder, "not_close_more_access_points", Boolean.TRUE);
+        invokeEnableExpandIcon(builder, classes);
         try {
             Class<?> widgetModesClass = resolveWidgetModesEnum(appContext.getClassLoader());
             Object[] constants = widgetModesClass != null ? widgetModesClass.getEnumConstants() : null;
@@ -295,6 +296,28 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
         }
         classes.setOnClick.invoke(builder, onClick);
         return classes.build.invoke(builder);
+    }
+
+    static void invokeEnableExpandIcon(Object builder, ResolvedClasses classes) {
+        if (builder == null) {
+            return;
+        }
+        try {
+            Method n = builder.getClass().getDeclaredMethod("n");
+            if (n.getReturnType() == void.class) {
+                n.setAccessible(true);
+                n.invoke(builder);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (classes == null) {
+            return;
+        }
+        try {
+            classes.setExtra.invoke(builder, "enable_expand_icon", Boolean.TRUE);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static final String[] WIDGET_MODES_ENUM_CANDIDATES = new String[]{

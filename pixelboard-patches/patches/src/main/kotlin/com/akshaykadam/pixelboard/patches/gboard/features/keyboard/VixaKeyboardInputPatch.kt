@@ -42,6 +42,8 @@ private data class VixaInputTarget(
     val activateMethod: GboardMethodTarget,
     val showPopupMethod: GboardMethodTarget,
     val longPressRunnableMethod: GboardMethodTarget,
+    val qmfHandleActionMethod: GboardMethodTarget,
+    val qmfScheduleLongPressMethod: GboardMethodTarget,
     val popupActionDefField: String,
     val popupSoftKeyGetter: String,
 )
@@ -64,6 +66,13 @@ private val VIXA_INPUT_TARGET_1883 = VixaInputTarget(
     ),
     showPopupMethod = GboardMethodTarget("Lqmf;", "F", listOf("J"), "V"),
     longPressRunnableMethod = GboardMethodTarget("Lpyg;", "run", emptyList(), "V"),
+    qmfHandleActionMethod = GboardMethodTarget(
+        "Lqmf;",
+        "o",
+        listOf(ACTION_DEF, "Z", "Z", "Z", "J", "I"),
+        "V",
+    ),
+    qmfScheduleLongPressMethod = GboardMethodTarget("Lqmf;", "B", emptyList(), "V"),
     popupActionDefField = "Lqmf;->o:$ACTION_DEF",
     popupSoftKeyGetter = "Lqmf;->n()$SOFT_KEY_DEF",
 )
@@ -80,6 +89,8 @@ internal val vixaKeyboardInputPatch = bytecodePatch(
         val activateMethod = findMutableMethodOrNull(target.activateMethod)
         val showPopupMethod = findMutableMethodOrNull(target.showPopupMethod)
         val longPressRunnable = findMutableMethodOrNull(target.longPressRunnableMethod)
+        val qmfHandleAction = findMutableMethodOrNull(target.qmfHandleActionMethod)
+        val qmfScheduleLongPress = findMutableMethodOrNull(target.qmfScheduleLongPressMethod)
 
         installActivateHelper(target)
         installKeyEventHelper(target)
@@ -109,6 +120,8 @@ internal val vixaKeyboardInputPatch = bytecodePatch(
         }
 
         showPopupMethod?.patchLongPressVPopup(target)
+        qmfHandleAction?.patchLongPressActionGate()
+        qmfScheduleLongPress?.patchLongPressDelayFallback()
         longPressRunnable?.patchLongPressTimerRunnable(target)
     }
 }
@@ -225,6 +238,61 @@ private fun MutableMethod.patchLongPressVPopup(target: VixaInputTarget) {
     )
 }
 
+private fun MutableMethod.patchLongPressActionGate() {
+    val call = RuntimeCallId.VIXA_QUICK_PASTE_SHOULD_FORCE_LONG_PRESS_FOR_V
+    val callRef = RuntimeAbiCatalog.abi(call).reference
+    val instructions = implementation?.instructions ?: return
+    if (instructions.any { it.isMethodReference(callRef) }) return
+
+    val agRef = "Lqmf;->ag($ACTION_DEF)Z"
+    val agIndex = instructions.indexOfFirst { it.isMethodReference(agRef) }
+    if (agIndex < 0) return
+
+    val branchIndex = (agIndex + 1 until instructions.size)
+        .take(3)
+        .firstOrNull { idx -> instructions[idx].isOpcode("IF_EQZ") }
+        ?: return
+
+    // At 335dd2 in qmf.o (18.8.3): v0 is this (Lqmf;), v1 is ActionDef, v2 is boolean from ag(v1).
+    addInstructionsWithLabels(
+        branchIndex,
+        """
+            if-nez v2, :vixa_do_lp_gate
+            ${RuntimeCallEmitter.invoke(call, "v0, v1")}
+            move-result v2
+        """.trimIndent(),
+        ExternalLabel("vixa_do_lp_gate", instructions[branchIndex]),
+    )
+}
+
+private fun MutableMethod.patchLongPressDelayFallback() {
+    val call = RuntimeCallId.VIXA_QUICK_PASTE_RESOLVE_LONG_PRESS_DELAY_FOR_V
+    val callRef = RuntimeAbiCatalog.abi(call).reference
+    val instructions = implementation?.instructions ?: return
+    if (instructions.any { it.isMethodReference(callRef) }) return
+
+    val delayFieldRef = "$SOFT_KEY_DEF->o:I"
+    val delayReadIndex = instructions.indexOfFirst { it.isFieldReference(delayFieldRef) }
+    if (delayReadIndex < 0) return
+
+    val branchIndex = (delayReadIndex + 1 until instructions.size)
+        .take(4)
+        .firstOrNull { idx -> instructions[idx].isOpcode("IF_LTZ") }
+        ?: return
+
+    // At 334e34 in qmf.B (18.8.3): v5 is this (Lqmf;), v0 is delay int; v1..v4 are dead.
+    // Original instruction is `if-ltz v0, :return`, so skip helper when v0 >= 0 (if-gez).
+    addInstructionsWithLabels(
+        branchIndex,
+        """
+            if-gez v0, :vixa_keep_lp_delay
+            ${RuntimeCallEmitter.invoke(call, "v5, v0")}
+            move-result v0
+        """.trimIndent(),
+        ExternalLabel("vixa_keep_lp_delay", instructions[branchIndex]),
+    )
+}
+
 private fun MutableMethod.patchLongPressTimerRunnable(target: VixaInputTarget) {
     val call = RuntimeCallId.VIXA_QUICK_PASTE_HANDLE_LONG_PRESS_TIMEOUT
     val callRef = RuntimeAbiCatalog.abi(call).reference
@@ -242,6 +310,7 @@ private fun MutableMethod.patchLongPressTimerRunnable(target: VixaInputTarget) {
 
     // In Lpyg.run (18.8.3), right before qmf.l(Lqdz.b): v0 is Lqdz.b, v1 is Lqmf;
     // v2 is overwritten by move-result-object and v3 is overwritten on both successor paths.
+    // qmf.u(0L) immediately dismisses the open v/V key preview bubble.
     addInstructionsWithLabels(
         invokeIndex,
         """
@@ -251,6 +320,8 @@ private fun MutableMethod.patchLongPressTimerRunnable(target: VixaInputTarget) {
             ${RuntimeCallEmitter.invoke(call, "v2, v3")}
             move-result v2
             if-eqz v2, :vixa_not_lp_paste
+            const-wide/16 v2, 0x0
+            invoke-virtual {v1, v2, v3}, Lqmf;->u(J)V
             invoke-virtual {v1}, Lqmf;->z()V
             invoke-virtual {v1}, Lqmf;->r()V
             invoke-virtual {v1}, Lqmf;->q()V

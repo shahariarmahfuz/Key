@@ -97,4 +97,19 @@ public final class GboardRamblerVerbatimAccessPointRuntimeTest {
                 loaderWith(classes)));
         Assert.assertNull(GboardRamblerVerbatimAccessPointRuntime.resolveWidgetModesEnum(null));
     }
+
+    public static final class FakeBuilder {
+        boolean nCalled;
+        @SuppressWarnings("unused")
+        public void n() {
+            nCalled = true;
+        }
+    }
+
+    @Test
+    public void invokeEnableExpandIconCallsBuilderN() {
+        FakeBuilder builder = new FakeBuilder();
+        GboardRamblerVerbatimAccessPointRuntime.invokeEnableExpandIcon(builder, null);
+        Assert.assertTrue(builder.nCalled);
+    }
 }
