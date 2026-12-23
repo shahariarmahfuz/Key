@@ -63,6 +63,7 @@ PIXELBOARD_MARKERS = [
     b'akshaykadam',
     b'GboardPatchesSettingsActivity',
     b'PixelBoardUpdateActivity',
+    b'vixa_ic_launcher',
 ]
 
 def resolve_target_resource_paths(input_apk, aapt2_path):
@@ -80,6 +81,8 @@ def resolve_target_resource_paths(input_apk, aapt2_path):
             r'xml/spell_checker\b',
             r'xml/setting_expression\b',
             r'xml/setting_clipboard\b',
+            r'mipmap/ic_app\b',
+            r'mipmap/ic_app_round\b',
             r'0x7f080516',
             r'0x7f08054d',
         ]

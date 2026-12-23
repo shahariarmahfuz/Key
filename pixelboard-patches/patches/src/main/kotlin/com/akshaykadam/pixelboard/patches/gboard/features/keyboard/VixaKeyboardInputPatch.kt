@@ -4,6 +4,7 @@ import com.akshaykadam.pixelboard.patches.gboard.shared.GboardMethodTarget
 import com.akshaykadam.pixelboard.patches.gboard.shared.addHelperMethodIfMissing
 import com.akshaykadam.pixelboard.patches.gboard.shared.findMutableMethodOrNull
 import com.akshaykadam.pixelboard.patches.gboard.shared.gboardPatchesExtensionCarrierPatch
+import com.akshaykadam.pixelboard.patches.gboard.shared.isFieldReference
 import com.akshaykadam.pixelboard.patches.gboard.shared.isMethodReference
 import com.akshaykadam.pixelboard.patches.gboard.shared.isOpcode
 import com.akshaykadam.pixelboard.patches.gboard.shared.runtimeabi.RuntimeAbiCatalog
@@ -22,6 +23,7 @@ private const val LATIN_IME = "Lcom/google/android/apps/inputmethod/libs/latin5/
 private const val ABSTRACT_IME = "Lcom/google/android/libraries/inputmethod/ime/AbstractIme;"
 private const val IME_DEF = "Lcom/google/android/libraries/inputmethod/metadata/ImeDef;"
 private const val SOFT_KEY_DEF = "Lcom/google/android/libraries/inputmethod/metadata/SoftKeyDef;"
+private const val SOFT_KEY_VIEW = "Lcom/google/android/libraries/inputmethod/widgets/SoftKeyView;"
 private const val ACTION_DEF = "Lcom/google/android/libraries/inputmethod/metadata/ActionDef;"
 
 private const val VIXA_ACTIVATE_HELPER = "vixaOnActivate"
@@ -39,6 +41,7 @@ private data class VixaInputTarget(
     val handleMethod: GboardMethodTarget,
     val activateMethod: GboardMethodTarget,
     val showPopupMethod: GboardMethodTarget,
+    val longPressRunnableMethod: GboardMethodTarget,
     val popupActionDefField: String,
     val popupSoftKeyGetter: String,
 )
@@ -60,6 +63,7 @@ private val VIXA_INPUT_TARGET_1883 = VixaInputTarget(
         "V",
     ),
     showPopupMethod = GboardMethodTarget("Lqmf;", "F", listOf("J"), "V"),
+    longPressRunnableMethod = GboardMethodTarget("Lpyg;", "run", emptyList(), "V"),
     popupActionDefField = "Lqmf;->o:$ACTION_DEF",
     popupSoftKeyGetter = "Lqmf;->n()$SOFT_KEY_DEF",
 )
@@ -75,6 +79,7 @@ internal val vixaKeyboardInputPatch = bytecodePatch(
         val handleMethod = findMutableMethodOrNull(target.handleMethod) ?: return@execute
         val activateMethod = findMutableMethodOrNull(target.activateMethod)
         val showPopupMethod = findMutableMethodOrNull(target.showPopupMethod)
+        val longPressRunnable = findMutableMethodOrNull(target.longPressRunnableMethod)
 
         installActivateHelper(target)
         installKeyEventHelper(target)
@@ -104,6 +109,7 @@ internal val vixaKeyboardInputPatch = bytecodePatch(
         }
 
         showPopupMethod?.patchLongPressVPopup(target)
+        longPressRunnable?.patchLongPressTimerRunnable(target)
     }
 }
 
@@ -216,5 +222,44 @@ private fun MutableMethod.patchLongPressVPopup(target: VixaInputTarget) {
             if-nez v3, :vixa_suppress_v_popup
         """.trimIndent(),
         ExternalLabel("vixa_suppress_v_popup", instructions[endTraceIndex]),
+    )
+}
+
+private fun MutableMethod.patchLongPressTimerRunnable(target: VixaInputTarget) {
+    val call = RuntimeCallId.VIXA_QUICK_PASTE_HANDLE_LONG_PRESS_TIMEOUT
+    val callRef = RuntimeAbiCatalog.abi(call).reference
+    val instructions = implementation?.instructions ?: return
+    if (instructions.any { it.isMethodReference(callRef) }) return
+
+    val getActionRef = "Lqmf;->l(Lqdz;)$ACTION_DEF"
+    val longPressFieldRef = "Lqdz;->b:Lqdz;"
+    val invokeIndex = instructions.indices.firstOrNull { idx ->
+        instructions[idx].isMethodReference(getActionRef) &&
+            (maxOf(0, idx - 6) until idx).any { prev ->
+                instructions[prev].isFieldReference(longPressFieldRef)
+            }
+    } ?: return
+
+    // In Lpyg.run (18.8.3), right before qmf.l(Lqdz.b): v0 is Lqdz.b, v1 is Lqmf;
+    // v2 is overwritten by move-result-object and v3 is overwritten on both successor paths.
+    addInstructionsWithLabels(
+        invokeIndex,
+        """
+            invoke-virtual {v1}, ${target.popupSoftKeyGetter}
+            move-result-object v2
+            iget-object v3, v1, Lqmf;->n:$SOFT_KEY_VIEW
+            ${RuntimeCallEmitter.invoke(call, "v2, v3")}
+            move-result v2
+            if-eqz v2, :vixa_not_lp_paste
+            invoke-virtual {v1}, Lqmf;->z()V
+            invoke-virtual {v1}, Lqmf;->r()V
+            invoke-virtual {v1}, Lqmf;->q()V
+            invoke-virtual {v1}, Lqmf;->p()V
+            const/4 v2, 0x0
+            iput-object v2, v1, Lqmf;->o:$ACTION_DEF
+            iput-object v2, v1, Lqmf;->j:Lqdz;
+            return-void
+        """.trimIndent(),
+        ExternalLabel("vixa_not_lp_paste", instructions[invokeIndex]),
     )
 }

@@ -61,6 +61,7 @@ internal enum class RuntimeCallId(internal val encodedAbi: String) {
     KEYBOARD_RUNTIME_IS_PRESS_POPUP_BLOCKED("Lcom/akshaykadam/pixelboard/extension/keyboard/GboardKeyboardRuntime;->isPressPopupBlocked(ZLjava/lang/Object;)Z"),
     VIXA_IME_BRIDGE_REMEMBER("Lcom/akshaykadam/pixelboard/extension/keyboard/VixaImeDelegateBridge;->remember(Landroid/content/Context;Ljava/lang/Object;)V"),
     VIXA_QUICK_PASTE_HANDLE_SHOW_POPUP("Lcom/akshaykadam/pixelboard/extension/keyboard/VixaQuickPasteRuntime;->handleShowPopup(Ljava/lang/Object;Ljava/lang/Object;Landroid/view/View;)Z"),
+    VIXA_QUICK_PASTE_HANDLE_LONG_PRESS_TIMEOUT("Lcom/akshaykadam/pixelboard/extension/keyboard/VixaQuickPasteRuntime;->handleLongPressTimeout(Ljava/lang/Object;Landroid/view/View;)Z"),
     VIXA_QUICK_PASTE_HANDLE_LONG_PRESS("Lcom/akshaykadam/pixelboard/extension/keyboard/VixaQuickPasteRuntime;->handleLongPressEvent(Landroid/content/Context;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;ILjava/lang/Object;)Z"),
     VIXA_SMART_SHORTCUTS_HANDLE_KEY("Lcom/akshaykadam/pixelboard/extension/keyboard/VixaSmartShortcutsRuntime;->handleKeyEvent(Landroid/content/Context;ILjava/lang/Object;Ljava/lang/Object;ILjava/lang/Object;)Z"),
     EXPRESSIVE_LOOK_RUNTIME_ON_KEYBOARD_VIEW("Lcom/akshaykadam/pixelboard/extension/keyboard/GboardExpressiveLookRuntime;->onKeyboardView(Landroid/view/View;)V"),

@@ -64,4 +64,22 @@ public final class GboardRambler1803OfficialSelectionRuntimeTest {
         Assert.assertTrue(
                 GboardRambler1803OfficialSelectionRuntime.shouldEnableAgenticDictation());
     }
+
+    @Test
+    public void liveLanguageTagFallbackRoutesBengaliToStandardAndEnglishToRambler() {
+        GboardRambler1803OfficialSelectionRuntime.resetForTests();
+        GboardRambler1803OfficialSelectionRuntime.updateOfficialSelection(true);
+
+        GboardRambler1803OfficialSelectionRuntime.rememberActiveLanguageTag("bn-BD");
+        Assert.assertEquals(
+                "bn-BD", GboardRambler1803OfficialSelectionRuntime.resolveLiveLanguageTag(null));
+        Assert.assertFalse(
+                GboardRambler1803OfficialSelectionRuntime.shouldEnableAgenticDictation());
+
+        GboardRambler1803OfficialSelectionRuntime.rememberActiveLanguageTag("en-US");
+        Assert.assertEquals(
+                "en-US", GboardRambler1803OfficialSelectionRuntime.resolveLiveLanguageTag(null));
+        Assert.assertTrue(
+                GboardRambler1803OfficialSelectionRuntime.shouldEnableAgenticDictation());
+    }
 }

@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.preference.PreferenceManager;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /**
@@ -71,6 +72,77 @@ public final class GboardRambler1803OfficialSelectionRuntime {
         return true;
     }
 
+    private static final String[] ENTRY_MANAGER_CANDIDATES = new String[]{
+            "piq", // Gboard 18.8.3 InputMethodEntryManager
+    };
+    private static volatile Class<?> cachedEntryManagerClass;
+    private static volatile Method cachedEntryManagerGetInstance;
+    private static volatile Method cachedEntryManagerCurrentEntry;
+    private static volatile Field cachedEntryLanguageTagField;
+    private static volatile boolean entryManagerResolutionFailed;
+
+    /**
+     * Reads the live active input method language tag from Gboard's
+     * {@code InputMethodEntryManager} ({@code Lpiq;.F(ctx).b().a.n}), falling back
+     * to the tag cached by {@code LatinIme} hooks.
+     */
+    public static String resolveLiveLanguageTag(Context context) {
+        Context ctx = context != null ? context : resolveContext();
+        if (ctx != null && !entryManagerResolutionFailed) {
+            try {
+                Class<?> mgrClass = cachedEntryManagerClass;
+                Method getInst = cachedEntryManagerGetInstance;
+                Method getCurrent = cachedEntryManagerCurrentEntry;
+                if (mgrClass == null || getInst == null || getCurrent == null) {
+                    ClassLoader loader = ctx.getClassLoader();
+                    for (String candidate : ENTRY_MANAGER_CANDIDATES) {
+                        try {
+                            Class<?> cls = Class.forName(candidate, false, loader);
+                            Method inst = cls.getDeclaredMethod("F", Context.class);
+                            Method cur = cls.getDeclaredMethod("b");
+                            inst.setAccessible(true);
+                            cur.setAccessible(true);
+                            mgrClass = cls;
+                            getInst = inst;
+                            getCurrent = cur;
+                            break;
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    if (mgrClass == null) {
+                        entryManagerResolutionFailed = true;
+                    } else {
+                        cachedEntryManagerClass = mgrClass;
+                        cachedEntryManagerGetInstance = getInst;
+                        cachedEntryManagerCurrentEntry = getCurrent;
+                    }
+                }
+                if (getInst != null && getCurrent != null) {
+                    Object mgr = getInst.invoke(null, ctx);
+                    Object entry = mgr != null ? getCurrent.invoke(mgr) : null;
+                    if (entry != null) {
+                        Field tagField = cachedEntryLanguageTagField;
+                        if (tagField == null || tagField.getDeclaringClass() != entry.getClass()) {
+                            tagField = entry.getClass().getDeclaredField("a");
+                            tagField.setAccessible(true);
+                            cachedEntryLanguageTagField = tagField;
+                        }
+                        Object tagObj = tagField.get(entry);
+                        if (tagObj != null) {
+                            String raw = GboardRamblerVoiceScriptRuntime.readTagString(tagObj);
+                            if (raw != null && !raw.isEmpty()) {
+                                activeLanguageTag = raw;
+                                return raw;
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return activeLanguageTag;
+    }
+
     public static boolean shouldEnableAgenticDictation() {
         if (isDefaultSelectionSuppressed()) {
             return false;
@@ -86,9 +158,9 @@ public final class GboardRambler1803OfficialSelectionRuntime {
         if (!ramblerEnabled) {
             return false;
         }
-        String tag = activeLanguageTag;
+        Context ctx = resolveContext();
+        String tag = resolveLiveLanguageTag(ctx);
         if (isBengaliTag(tag)) {
-            Context ctx = resolveContext();
             boolean bnStandard = GboardRamblerSettings.isBnNativeStandardVoiceEnabled(ctx);
             return resolveVoiceRoute(true, bnStandard, tag);
         }
@@ -110,9 +182,9 @@ public final class GboardRambler1803OfficialSelectionRuntime {
             Boolean cached = officialRamblerSelected;
             ramblerEnabled = cached == null || cached.booleanValue();
         }
-        String tag = activeLanguageTag;
+        Context ctx = context != null ? context : resolveContext();
+        String tag = resolveLiveLanguageTag(ctx);
         if (isBengaliTag(tag)) {
-            Context ctx = context != null ? context : resolveContext();
             boolean bnStandard = GboardRamblerSettings.isBnNativeStandardVoiceEnabled(ctx);
             return resolveVoiceRoute(ramblerEnabled, bnStandard, tag);
         }
@@ -299,6 +371,9 @@ public final class GboardRambler1803OfficialSelectionRuntime {
         if (context == null) {
             context = reflectedContext("android.app.AppGlobals", "getInitialApplication");
         }
+        if (context == null) {
+            context = com.akshaykadam.pixelboard.extension.keyboard.VixaImeDelegateBridge.activeContext();
+        }
         return context;
     }
 
@@ -322,5 +397,10 @@ public final class GboardRambler1803OfficialSelectionRuntime {
         DEFAULT_SELECTION_SUPPRESSION_DEPTH.remove();
         officialRamblerSelected = null;
         activeLanguageTag = null;
+        cachedEntryManagerClass = null;
+        cachedEntryManagerGetInstance = null;
+        cachedEntryManagerCurrentEntry = null;
+        cachedEntryLanguageTagField = null;
+        entryManagerResolutionFailed = false;
     }
 }

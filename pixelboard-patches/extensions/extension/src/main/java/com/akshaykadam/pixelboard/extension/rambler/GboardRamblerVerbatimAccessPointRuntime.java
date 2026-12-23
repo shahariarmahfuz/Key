@@ -285,8 +285,8 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
         classes.setExtra.invoke(builder, "highlighted", Boolean.valueOf(highlighted));
         classes.setExtra.invoke(builder, "not_close_more_access_points", Boolean.TRUE);
         try {
-            Class<?> pwuClass = Class.forName("pwu", false, appContext.getClassLoader());
-            Object[] constants = pwuClass.getEnumConstants();
+            Class<?> widgetModesClass = resolveWidgetModesEnum(appContext.getClassLoader());
+            Object[] constants = widgetModesClass != null ? widgetModesClass.getEnumConstants() : null;
             if (constants != null && constants.length > 0) {
                 classes.setExtra.invoke(builder, "widget_modes", new HashSet<Object>(Arrays.asList(constants)));
             }
@@ -295,6 +295,27 @@ public final class GboardRamblerVerbatimAccessPointRuntime {
         }
         classes.setOnClick.invoke(builder, onClick);
         return classes.build.invoke(builder);
+    }
+
+    private static final String[] WIDGET_MODES_ENUM_CANDIDATES = new String[]{
+            "msa", // Gboard 18.8.3
+            "pwu", // Older Gboard releases
+    };
+
+    static Class<?> resolveWidgetModesEnum(ClassLoader classLoader) {
+        if (classLoader == null) {
+            return null;
+        }
+        for (String name : WIDGET_MODES_ENUM_CANDIDATES) {
+            try {
+                Class<?> candidate = Class.forName(name, false, classLoader);
+                if (candidate.isEnum()) {
+                    return candidate;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     private static int resolveMenuHolderId(Context context, Class<?> definitionClass) {

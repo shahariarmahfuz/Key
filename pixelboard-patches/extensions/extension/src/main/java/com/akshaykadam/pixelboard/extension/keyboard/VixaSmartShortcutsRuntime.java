@@ -145,19 +145,23 @@ public final class VixaSmartShortcutsRuntime {
         return false;
     }
 
+    private static final int ANDROID_KEYCODE_SPACE = 62;
+    private static final int ANDROID_KEYCODE_ENTER = 66;
+
     /**
      * O(1) key filter before any surrounding-text IPC call.
-     * Only '=' (61), ' ' (32), and Enter (66) can trigger a shortcut evaluation.
+     * Matches '=' (61), ';' (59), Space (62 or ASCII 32), and Enter (66).
      */
     public static boolean isTriggerKey(int keyCode, Object data) {
-        if (keyCode == '=' || keyCode == ' ' || keyCode == 66) {
+        if (keyCode == '=' || keyCode == ';' || keyCode == ANDROID_KEYCODE_SPACE
+                || keyCode == ' ' || keyCode == ANDROID_KEYCODE_ENTER) {
             return true;
         }
         if (data instanceof CharSequence) {
             CharSequence seq = (CharSequence) data;
             if (seq.length() == 1) {
                 char ch = seq.charAt(0);
-                return ch == '=' || ch == ' ';
+                return ch == '=' || ch == ';' || ch == ' ';
             }
         }
         return false;
@@ -174,6 +178,17 @@ public final class VixaSmartShortcutsRuntime {
         return false;
     }
 
+    public static boolean isSemicolonTrigger(int keyCode, Object data) {
+        if (keyCode == ';') {
+            return true;
+        }
+        if (data instanceof CharSequence) {
+            CharSequence seq = (CharSequence) data;
+            return seq.length() == 1 && seq.charAt(0) == ';';
+        }
+        return false;
+    }
+
     /**
      * Evaluates the text immediately before the cursor when a trigger key is pressed.
      * Zero allocations and O(1) bailout when no '=' or ';' token is present.
@@ -181,6 +196,16 @@ public final class VixaSmartShortcutsRuntime {
     public static ShortcutMatch evaluate(
             CharSequence beforeCursor,
             boolean isEqualsKey,
+            int inputType,
+            Map<String, String> customSnippets,
+            Date now) {
+        return evaluate(beforeCursor, isEqualsKey, false, inputType, customSnippets, now);
+    }
+
+    public static ShortcutMatch evaluate(
+            CharSequence beforeCursor,
+            boolean isEqualsKey,
+            boolean isSemicolonKey,
             int inputType,
             Map<String, String> customSnippets,
             Date now) {
@@ -216,7 +241,7 @@ public final class VixaSmartShortcutsRuntime {
             return new ShortcutMatch(len - openIdx, result, true);
         }
 
-        // Space or Enter boundary: scan back to whitespace or start (O(1) fail if no ';').
+        // Semicolon, Space, or Enter boundary: scan back to whitespace or start.
         int start = len;
         int semiIdx = -1;
         int scanLimit = Math.max(0, len - 32);
@@ -235,10 +260,13 @@ public final class VixaSmartShortcutsRuntime {
         }
         String token = beforeCursor.subSequence(semiIdx, len).toString();
         String expanded = expandToken(token, customSnippets, now);
+        if (expanded == null && isSemicolonKey) {
+            expanded = expandToken(token + ";", customSnippets, now);
+        }
         if (expanded == null) {
             return null;
         }
-        return new ShortcutMatch(len - semiIdx, expanded, false);
+        return new ShortcutMatch(len - semiIdx, expanded, isSemicolonKey);
     }
 
     static String expandToken(String token, Map<String, String> customSnippets, Date now) {
@@ -530,12 +558,13 @@ public final class VixaSmartShortcutsRuntime {
         }
         try {
             boolean isEq = isEqualsTrigger(keyCode, keyData);
+            boolean isSemi = !isEq && isSemicolonTrigger(keyCode, keyData);
             CharSequence before = VixaImeDelegateBridge.getTextBeforeCursor(imeDelegate, MAX_EXPR_LENGTH + 4);
             if (before == null || before.length() < 2) {
                 return false;
             }
             Map<String, String> snippets = isEq ? null : loadCustomSnippets(context);
-            ShortcutMatch match = evaluate(before, isEq, inputType, snippets, null);
+            ShortcutMatch match = evaluate(before, isEq, isSemi, inputType, snippets, null);
             if (match == null) {
                 return false;
             }

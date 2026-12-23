@@ -56,6 +56,25 @@ public class VixaFeaturesTest {
     }
 
     @Test
+    public void longPressTimeoutHandlesLatinVAndIgnoresOtherKeysAndEmptyClipboard() {
+        assertFalse(VixaQuickPasteRuntime.handleLongPressTimeout(null, null));
+        FakeSoftKeyDef latinV = FakeSoftKeyDef.withPrimaryKey('v', "v");
+        FakeSoftKeyDef latinUpperV = FakeSoftKeyDef.withPrimaryKey('V', "V");
+        FakeSoftKeyDef latinC = FakeSoftKeyDef.withPrimaryKey('c', "c");
+        FakeSoftKeyDef banglaKey = FakeSoftKeyDef.withPrimaryKey(0, "\u09AD");
+
+        assertTrue(VixaQuickPasteRuntime.isLatinVSoftKey(latinV));
+        assertTrue(VixaQuickPasteRuntime.isLatinVSoftKey(latinUpperV));
+        assertFalse(VixaQuickPasteRuntime.isLatinVSoftKey(latinC));
+        assertFalse(VixaQuickPasteRuntime.isLatinVSoftKey(banglaKey));
+
+        // Even with empty/null clipboard context, Latin V long-press is consumed cleanly
+        assertTrue(VixaQuickPasteRuntime.handleLongPressTimeout(latinV, null));
+        assertFalse(VixaQuickPasteRuntime.handleLongPressTimeout(latinC, null));
+        assertFalse(VixaQuickPasteRuntime.handleLongPressTimeout(banglaKey, null));
+    }
+
+    @Test
     public void emptyClipboardPasteFailsSilentlyWithoutCrash() {
         assertFalse(VixaQuickPasteRuntime.pasteWithFeedback(null, null, null));
         assertNull(VixaQuickPasteRuntime.readClipboardText(null));
@@ -107,6 +126,26 @@ public class VixaFeaturesTest {
     }
 
     @Test
+    public void triggerKeyAcceptsAndroidSpaceEnterEqualsAndSemicolon() {
+        assertTrue(VixaSmartShortcutsRuntime.isTriggerKey(62, null));
+        assertTrue(VixaSmartShortcutsRuntime.isTriggerKey(62, " "));
+        assertTrue(VixaSmartShortcutsRuntime.isTriggerKey(32, null));
+        assertTrue(VixaSmartShortcutsRuntime.isTriggerKey(66, null));
+        assertTrue(VixaSmartShortcutsRuntime.isTriggerKey('=', null));
+        assertTrue(VixaSmartShortcutsRuntime.isTriggerKey(-10002, "="));
+        assertTrue(VixaSmartShortcutsRuntime.isTriggerKey(';', null));
+        assertTrue(VixaSmartShortcutsRuntime.isTriggerKey(-10002, ";"));
+        assertFalse(VixaSmartShortcutsRuntime.isTriggerKey('a', "a"));
+
+        assertTrue(VixaSmartShortcutsRuntime.isEqualsTrigger('=', null));
+        assertTrue(VixaSmartShortcutsRuntime.isEqualsTrigger(-10002, "="));
+        assertFalse(VixaSmartShortcutsRuntime.isEqualsTrigger(62, " "));
+        assertTrue(VixaSmartShortcutsRuntime.isSemicolonTrigger(';', null));
+        assertTrue(VixaSmartShortcutsRuntime.isSemicolonTrigger(-10002, ";"));
+        assertFalse(VixaSmartShortcutsRuntime.isSemicolonTrigger(62, " "));
+    }
+
+    @Test
     public void smartShortcutsEvaluateEqualsDateBdateTimeAndSnippets() {
         Calendar cal = Calendar.getInstance();
         cal.set(2026, Calendar.DECEMBER, 23, 8, 15, 0);
@@ -130,11 +169,26 @@ public class VixaFeaturesTest {
         assertEquals(5, dateMatch.deleteBeforeCount);
         assertFalse(dateMatch.consumeTriggerKey);
 
+        // Instant semicolon closing trigger consumes the trailing ';'
+        VixaSmartShortcutsRuntime.ShortcutMatch instantDate =
+                VixaSmartShortcutsRuntime.evaluate("Today ;date", false, true, InputType.TYPE_CLASS_TEXT, null, fixed);
+        assertNotNull(instantDate);
+        assertEquals("23/12/2026", instantDate.replacement);
+        assertEquals(5, instantDate.deleteBeforeCount);
+        assertTrue(instantDate.consumeTriggerKey);
+
         VixaSmartShortcutsRuntime.ShortcutMatch bdateMatch =
                 VixaSmartShortcutsRuntime.evaluate(";bdate", false, InputType.TYPE_CLASS_TEXT, null, fixed);
         assertNotNull(bdateMatch);
         assertEquals("\u09E8\u09E9 \u09A1\u09BF\u09B8\u09C7\u09AE\u09CD\u09AC\u09B0 \u09E8\u09E6\u09E8\u09EC",
                 bdateMatch.replacement);
+
+        VixaSmartShortcutsRuntime.ShortcutMatch instantBdate =
+                VixaSmartShortcutsRuntime.evaluate(";bdate", false, true, InputType.TYPE_CLASS_TEXT, null, fixed);
+        assertNotNull(instantBdate);
+        assertEquals("\u09E8\u09E9 \u09A1\u09BF\u09B8\u09C7\u09AE\u09CD\u09AC\u09B0 \u09E8\u09E6\u09E8\u09EC",
+                instantBdate.replacement);
+        assertTrue(instantBdate.consumeTriggerKey);
 
         VixaSmartShortcutsRuntime.ShortcutMatch timeMatch =
                 VixaSmartShortcutsRuntime.evaluate(";time", false, InputType.TYPE_CLASS_TEXT, null, fixed);
@@ -148,6 +202,12 @@ public class VixaFeaturesTest {
                 VixaSmartShortcutsRuntime.evaluate("Email ;mail", false, InputType.TYPE_CLASS_TEXT, snippets, fixed);
         assertNotNull(snippetMatch);
         assertEquals("user@example.com", snippetMatch.replacement);
+
+        VixaSmartShortcutsRuntime.ShortcutMatch instantSnippet =
+                VixaSmartShortcutsRuntime.evaluate("Email ;mail", false, true, InputType.TYPE_CLASS_TEXT, snippets, fixed);
+        assertNotNull(instantSnippet);
+        assertEquals("user@example.com", instantSnippet.replacement);
+        assertTrue(instantSnippet.consumeTriggerKey);
 
         // Normal text untouched
         assertNull(VixaSmartShortcutsRuntime.evaluate("hello world", false, InputType.TYPE_CLASS_TEXT, snippets, fixed));
@@ -168,6 +228,7 @@ public class VixaFeaturesTest {
             assertTrue(VixaSmartShortcutsRuntime.isPasswordInputType(type));
             assertNull(VixaSmartShortcutsRuntime.evaluate("=450*12", true, type, snippets, now));
             assertNull(VixaSmartShortcutsRuntime.evaluate(";date", false, type, snippets, now));
+            assertNull(VixaSmartShortcutsRuntime.evaluate(";date", false, true, type, snippets, now));
             assertNull(VixaSmartShortcutsRuntime.evaluate(";mail", false, type, snippets, now));
         }
         assertFalse(VixaSmartShortcutsRuntime.isPasswordInputType(InputType.TYPE_CLASS_TEXT));
@@ -229,6 +290,46 @@ public class VixaFeaturesTest {
                     values.putAll(pending);
                 }
             };
+        }
+    }
+
+    private enum FakeAction {
+        PRESS,
+        LONG_PRESS
+    }
+
+    private static final class FakeKeyData {
+        @SuppressWarnings("unused") final int c;
+        @SuppressWarnings("unused") final Object e;
+
+        FakeKeyData(int c, Object e) {
+            this.c = c;
+            this.e = e;
+        }
+    }
+
+    private static final class FakeSoftKeyDef {
+        private final com.google.android.libraries.inputmethod.metadata.ActionDef press;
+
+        private FakeSoftKeyDef(int code, String label) {
+            this.press = new com.google.android.libraries.inputmethod.metadata.ActionDef(
+                    Collections.<Object>singletonList(new FakeKeyData(code, label)));
+        }
+
+        static FakeSoftKeyDef withPrimaryKey(int code, String label) {
+            return new FakeSoftKeyDef(code, label);
+        }
+
+        /** Deliberately wrong fallback method to confirm resolvePressActionDef prefers exact "a". */
+        @SuppressWarnings("unused")
+        public com.google.android.libraries.inputmethod.metadata.ActionDef b(FakeAction action) {
+            return new com.google.android.libraries.inputmethod.metadata.ActionDef(
+                    Collections.<Object>singletonList(new FakeKeyData('x', "x")));
+        }
+
+        @SuppressWarnings("unused")
+        public com.google.android.libraries.inputmethod.metadata.ActionDef a(FakeAction action) {
+            return action == FakeAction.PRESS ? press : null;
         }
     }
 }

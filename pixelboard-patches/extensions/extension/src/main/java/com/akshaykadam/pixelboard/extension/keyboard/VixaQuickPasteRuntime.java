@@ -181,6 +181,45 @@ public final class VixaQuickPasteRuntime {
     }
 
     /**
+     * Hook called from Gboard 18.8.3's long-press timer runnable ({@code Lpyg;.run()})
+     * right before {@code Lqmf;.l(Lqdz.LONG_PRESS)}. Fires immediately on long-press of
+     * Latin {@code v}/{@code V} whether "Long-press for symbols" is ON or OFF and even when
+     * {@code Lqmf;.F} is skipped.
+     */
+    public static boolean handleLongPressTimeout(Object softKeyDef, View softKeyView) {
+        if (softKeyDef == null) {
+            return false;
+        }
+        Context context = softKeyView != null
+                ? softKeyView.getContext()
+                : VixaImeDelegateBridge.activeContext();
+        if (context == null) {
+            context = VixaImeDelegateBridge.activeContext();
+        }
+        if (!isLongPressVPasteEnabled(context)) {
+            return false;
+        }
+        if (!isLatinVSoftKey(softKeyDef)) {
+            return false;
+        }
+        if (softKeyView != null) {
+            try {
+                softKeyView.setPressed(false);
+            } catch (Throwable ignored) {
+            }
+        }
+        Object delegate = VixaImeDelegateBridge.activeDelegate();
+        if (context != null && delegate != null) {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastLongPressPasteAtMs >= PASTE_DEBOUNCE_MS) {
+                lastLongPressPasteAtMs = now;
+                pasteWithFeedback(context, delegate, softKeyView);
+            }
+        }
+        return true;
+    }
+
+    /**
      * Hook called from {@code LatinIme->p(Lojj;)Z} on {@code LONG_PRESS} events.
      * Consumes Latin {@code v}/{@code V} long-press and pastes if not already pasted by popup hook.
      */
@@ -354,26 +393,35 @@ public final class VixaQuickPasteRuntime {
             Object press = cachedPressEnum;
             Method getter = cachedActionGetter;
             if (getter == null || getter.getDeclaringClass() != softKeyDef.getClass()) {
+                Method fallback = null;
                 for (Method m : softKeyDef.getClass().getDeclaredMethods()) {
                     Class<?>[] params = m.getParameterTypes();
                     if (params.length == 1 && params[0].isEnum()
                             && m.getReturnType().getName().endsWith(".ActionDef")) {
                         m.setAccessible(true);
-                        getter = m;
-                        if (press == null) {
-                            Object[] constants = params[0].getEnumConstants();
-                            if (constants != null) {
-                                for (Object c : constants) {
-                                    if (c instanceof Enum && "PRESS".equals(((Enum<?>) c).name())) {
-                                        press = c;
-                                    } else if (c instanceof Enum
-                                            && "LONG_PRESS".equals(((Enum<?>) c).name())) {
-                                        cachedLongPressEnum = c;
-                                    }
-                                }
+                        if ("a".equals(m.getName())) {
+                            getter = m;
+                            break;
+                        }
+                        if (fallback == null) {
+                            fallback = m;
+                        }
+                    }
+                }
+                if (getter == null) {
+                    getter = fallback;
+                }
+                if (getter != null && press == null) {
+                    Object[] constants = getter.getParameterTypes()[0].getEnumConstants();
+                    if (constants != null) {
+                        for (Object c : constants) {
+                            if (c instanceof Enum && "PRESS".equals(((Enum<?>) c).name())) {
+                                press = c;
+                            } else if (c instanceof Enum
+                                    && "LONG_PRESS".equals(((Enum<?>) c).name())) {
+                                cachedLongPressEnum = c;
                             }
                         }
-                        break;
                     }
                 }
                 cachedActionGetter = getter;
